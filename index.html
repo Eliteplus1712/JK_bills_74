@@ -1,6 +1,7 @@
 <!doctype html>
 <html>
 <head>
+<title>J.K Billing</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b5d4f">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -103,6 +104,7 @@
   <div class="row"><button class="btn alt" id="mno">No, keep it</button><button class="btn danger" id="myes">Yes</button></div></div></div>
 
 <script>
+var pendingLogin = null;
 var D, tab = 'Home', rep = 'Bill register', justSaved = null, draft = null, edit = null, busy = false, pay = null, logRows = null, outParty = '', outSide = 'R', me = null, token = null, uedit = null;
 var filter = { from:'', to:'', party:'' }, books = { from:'', to:'', mode:'Cash' }, ins = 30;
 var TABS = ['Home','Sale Bill','Challan','Purchase','Money','Expenses','Parties','Stock','Outstanding','Reports','Setup'];
@@ -160,12 +162,16 @@ function tabsFor() {
 function tokStore() { return HOSTED ? localStorage : sessionStorage; }
 function saveToken() { try { tokStore().setItem('tok', token); } catch (e) { /* ignore */ } }
 function showLogin(msg) {
+  pendingLogin = null;
   token = null; me = null; busy = false; D = null; tab = 'Home'; draft = null; edit = null; pay = null; uedit = null; justSaved = null; outParty = ''; logRows = null; clearIndexes();
   try { tokStore().removeItem('tok'); } catch (e) { /* ignore */ }
   $('#nav').innerHTML = ''; $('#bnav').innerHTML = ''; $('#more').style.display = 'none'; moreOpen = false; renderQbar();
   $('#view').innerHTML = '<div class="card" style="max-width:360px;margin:40px auto"><h2>Log in</h2>' + (msg ? '<p class="bad">' + esc(msg) + '</p>' : '') +
     field('Your name','lName','') + '<div style="height:10px"></div>' + field('PIN','lPin','','password','inputmode="numeric" autocomplete="current-password"') +
-    '<div class="row"><button class="btn" data-act="login">Log in</button></div></div>';
+    '<div class="row"><button class="btn" data-act="login">Send email code</button></div></div>';
+}
+function showCode(r) {
+  $('#view').innerHTML = '<div class="card" style="max-width:360px;margin:40px auto"><h2>Verify email code</h2><p>Enter the six-digit code sent to your registered email. It expires in 5 minutes.</p><p id="codeStatus" class="bad" role="status"></p>' + field('Email code','lCode','','text','inputmode="numeric" autocomplete="one-time-code" maxlength="6"') + '<div class="row"><button class="btn" data-act="verifyCode">Verify and log in</button><button class="btn alt" data-act="resendCode">Resend code</button><button class="btn alt" data-act="restartLogin">Back</button></div></div>';
 }
 function acceptSnapshot(d) {
   D = d; me = d.me; logRows = null; clearIndexes(); saveSnapshot();
@@ -1161,18 +1167,31 @@ var ACTIONS = {
   },
   login: function () {
     if (busy) return;
-    var name = val('lName'), pin = val('lPin');
+    var name = val('lName').trim(), pin = val('lPin');
     if (isOffline()) return offlineLogin(name, pin);
-    busy = true; say('Checking...');
-    rpc('login', [name, pin], function (r) {
-      busy = false; token = r.token; me = r.me; saveToken(); rememberAuth(name, pin, r.me);
-      if (r.data) { acceptSnapshot(r.data); loadQueue().then(syncQueue); } else loadAll();
-    }, function (e) {
-      busy = false;
-      if (isNetErr(e)) { netDown = true; return offlineLogin(name, pin); }
-      showLogin((e.message || 'Could not log in').replace(/^(Error|Exception): /, ''));
-    });
+    busy = true; say('Sending email code...');
+    rpc('beginEmailLogin', [name, pin], function (r) {
+      busy = false; pendingLogin = {name:name, pin:pin, challenge:r.challenge}; showCode(r);
+    }, function (e) { busy = false; showLogin(e.message || 'Could not send code'); });
   },
+  verifyCode: function () {
+    if (busy || !pendingLogin) return;
+    var code = val('lCode').trim();
+    if (!/^\d{6}$/.test(code)) return say('Enter the six-digit code');
+    busy = true;
+    rpc('verifyEmailCode', [pendingLogin.challenge, code], function (r) {
+      busy = false; token = r.token; me = r.me; saveToken(); rememberAuth(pendingLogin.name, pendingLogin.pin, r.me); pendingLogin = null;
+      if (r.data) { acceptSnapshot(r.data); loadQueue().then(syncQueue); } else loadAll();
+    }, function (e) { busy = false; $('#codeStatus').textContent = e.message || 'Could not verify code'; });
+  },
+  resendCode: function () {
+    if (busy || !pendingLogin) return;
+    busy = true;
+    rpc('resendEmailCode', [pendingLogin.challenge], function (r) {
+      busy = false; pendingLogin.challenge = r.challenge; showCode(r);
+    }, function (e) { busy = false; $('#codeStatus').textContent = e.message || 'Could not resend code'; });
+  },
+  restartLogin: function () { if (!busy) showLogin(); },
   refresh: function () {
     if (busy) return say('Please wait for the current operation');
     ask('Refresh data?', 'This reads the latest Google Sheet. Unsaved fields may reset; copy them first if needed.', 'Refresh', function () {
@@ -1212,6 +1231,7 @@ document.addEventListener('click', function (e) {
 document.addEventListener('keydown', function (e) {
   if (e.key === 'Escape') $('#modal').style.display = 'none';
   if (e.key === 'Enter' && e.target.id === 'lPin') ACTIONS.login();
+  if (e.key === 'Enter' && e.target.id === 'lCode') ACTIONS.verifyCode();
 });
 document.addEventListener('input', function (e) {
   var el = e.target;
@@ -1253,7 +1273,7 @@ window.addEventListener('offline', function () { renderQbar(); });
 window.addEventListener('beforeunload', function (e) { if (Q.length) { e.preventDefault(); e.returnValue = ''; } });
 setInterval(function () { if (Q.length && navigator.onLine !== false) syncQueue(); }, 15000);
 document.addEventListener('change', function (e) { if (e.target.id === 'qfile') loadQueueFile(e.target.files[0]); });
-if (HOSTED && 'serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js'); } catch (e) { /* ignore */ } }
+if (HOSTED && 'serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(function(reg){return reg.update();}).catch(function(){}); } catch (e) { /* ignore */ } }
 try { token = tokStore().getItem('tok'); } catch (e) { token = null; }
 if (token) loadAll(); else showLogin();
 </script>
