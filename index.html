@@ -1,5 +1,5 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <title>J.K Billing</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -43,6 +43,11 @@
   .off td { text-decoration:line-through; color:var(--mute); }
   .stat b { display:block; font-size:22px; }
   #msg { position:fixed; bottom:14px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:8px; display:none; z-index:3; max-width:90%; }
+  .measure-help {color:var(--mute);font-size:13px;margin:14px 0 6px}
+  .tax-choice {margin:8px 0 3px;max-width:440px;font-weight:600}
+  .tax-choice select {display:block;font-size:14px;margin-top:3px;color:var(--brand)}
+  .precision-note {display:block;font-size:12px;line-height:1.4}
+  #totals {line-height:1.8;padding:10px 12px;background:#eef7f4;border-radius:8px;color:#18473e}
   #lines input,#lines select { min-width:80px; }
   #lines select { min-width:180px; }
   #modal { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; z-index:5; padding:16px; }
@@ -104,6 +109,76 @@
   <div class="row"><button class="btn alt" id="mno">No, keep it</button><button class="btn danger" id="myes">Yes</button></div></div></div>
 
 <script>
+// The same functions are used in the app and in Apps Script.
+// Old lines have no positive mtr. Their qty was the entire stock quantity.
+function isMetre_(unit) {
+  return /^(m|mtrs?|mts?|meters?|metres?)\.?$/i.test(String(unit || '').trim());
+}
+function tidyUnits_(x) { return Math.round(x * 1e9) / 1e9; }
+// Multiply decimal digits as integers, then shift the decimal point once.
+// This avoids binary floating-point ties such as 2.675 or 1.005.
+function scaledProduct_(numbers,places) {
+  var digits='1', shift=places, sign=1;
+  for(var f=0;f<numbers.length;f++) {
+    var val=Number(numbers[f]);
+    if (!isFinite(val)) return NaN;
+    if (!val) return 0;
+    if(val<0) sign=-sign;
+    var parts=String(Math.abs(val)).toLowerCase().split('e');
+    var frac=parts[0].split('.')[1]||'', rhs=parts[0].replace('.','');
+    shift+=(Number(parts[1])||0)-frac.length;
+    var a=new Array(digits.length+rhs.length).fill(0);
+    for(var i=digits.length-1;i>=0;i--) {
+      for(var j=rhs.length-1;j>=0;j--) a[i+j+1]+=Number(digits[i])*Number(rhs[j]);
+    }
+    for(var k=a.length-1;k>0;k--){a[k-1]+=Math.floor(a[k]/10);a[k]%=10;}
+    digits=a.join('').replace(/^0+/,'')||'0';
+  }
+  if(shift>=0) return sign*Number(digits+'0'.repeat(shift));
+  var cut=digits.length+shift;
+  if(cut<0) return 0;
+  return sign*(Number(digits.slice(0,cut))+(digits[cut]>='5'?1:0));
+}
+function cents_(x) { return scaledProduct_([x],2); }
+function stockMove_(l,unit) {
+  var qty=Number(l.qty)||0;
+  return l.mtr>0 ? tidyUnits_(qty*Number(l.mtr)) : qty;
+}
+function linePaise_(l) {
+  return scaledProduct_([l.qty,l.mtr===undefined?1:l.mtr,l.rate||0],2);
+}
+function lineAmount_(line) { return linePaise_(line)/100; }
+function lineIssue_(line,challan,legacy) {
+  if (!line.itemId) return 'Select an item on every row.';
+  if (!(Number(line.qty)>0) || !isFinite(Number(line.qty))) return 'Enter Qty greater than zero.';
+  if (!legacy && (!(Number(line.mtr)>0) || !isFinite(Number(line.mtr)))) return 'Enter Mtr per unit greater than zero.';
+  if (!challan && !legacy && String(line.rate == null ? '' : line.rate).trim()==='') return 'Enter the rate.';
+  if (!(Number(line.rate || 0)>=0) || !isFinite(Number(line.rate || 0))) return 'Enter a valid rate of zero or more.';
+  if (!challan && (!(Number(line.gst || 0)>=0) || !isFinite(Number(line.gst || 0)))) return 'Enter a valid GST percentage.';
+  if (!Number.isSafeInteger(cents_(lineAmount_(line))) || !isFinite(Number(line.qty)*(legacy ? 1 : Number(line.mtr)))) return 'The line amount is too large.';
+  return '';
+}
+function billMath_(lines,challan,inter,method) {
+  var basePaise=0, local=0, integrated=0;
+  lines.forEach(function(l){
+    var paise=linePaise_(l);
+    basePaise+=paise;
+    if(challan) return;
+    var pct=Number(l.gst)||0;
+    if(inter) integrated+=scaledProduct_([paise,pct],-2);
+    else if(method==='equalSplit') local+=scaledProduct_([paise,pct],-2)/2;
+    else local+=scaledProduct_([paise,pct,5],-3);
+  });
+  var tax=integrated+local*2;
+  return {taxable:basePaise/100, tax:tax/100, cgst:local/100, sgst:local/100, igst:integrated/100,
+    roundOff:0, total:(basePaise+tax)/100};
+}
+function editDimensions_(line) {
+  if (line.mtr>0) return {qty:line.qty, mtr:line.mtr};
+  // The old optional count was descriptive. Never use it as a second multiplier.
+  return isMetre_(line.unit) ? {qty:1, mtr:line.qty} : {qty:line.qty, mtr:1};
+}
+
 var pendingLogin = null;
 var D, tab = 'Home', rep = 'Bill register', justSaved = null, draft = null, edit = null, busy = false, pay = null, logRows = null, outParty = '', outSide = 'R', me = null, token = null, uedit = null;
 var filter = { from:'', to:'', party:'' }, books = { from:'', to:'', mode:'Cash' }, ins = 30;
@@ -163,6 +238,7 @@ function tokStore() { return HOSTED ? localStorage : sessionStorage; }
 function saveToken() { try { tokStore().setItem('tok', token); } catch (e) { /* ignore */ } }
 function showLogin(msg) {
   pendingLogin = null;
+  Q=[]; justQueued=null; showQ=false; clearTimeout(snapTimer);
   token = null; me = null; busy = false; D = null; tab = 'Home'; draft = null; edit = null; pay = null; uedit = null; justSaved = null; outParty = ''; logRows = null; clearIndexes();
   try { tokStore().removeItem('tok'); } catch (e) { /* ignore */ }
   $('#nav').innerHTML = ''; $('#bnav').innerHTML = ''; $('#more').style.display = 'none'; moreOpen = false; renderQbar();
@@ -211,8 +287,8 @@ function call(action, data, done) {
   if (busy) return say('Still saving, please wait');
   var canQueue = QUEUEABLE[action] && !data.id;
   if (canQueue) data.reqId = data.reqId || uuid();
-  if (canQueue && (isOffline() || Q.length)) return enqueue(action, data, done);
-  if (!canQueue && isOffline()) return say('This needs internet. Please try again when you are online.');
+  if (canQueue && (isOffline() || !token || Q.length)) return enqueue(action, data, done);
+  if (!canQueue && (isOffline() || !token)) return say('This needs internet. Please try again when you are online.');
   busy = true; say('Saving...');
   gs('api', [action, data, D.revision], function (r) {
     busy = false;
@@ -277,7 +353,7 @@ function indexes() {
   D.lines.forEach(function(l) {
     var v = x.voucher[l.voucherId];
     if (v && v.status === 'ACTIVE' && x.byItem[l.itemId])
-      x.stock[l.itemId] += v.type === 'PURCHASE' ? l.qty : -l.qty;
+      x.stock[l.itemId] = tidyUnits_(x.stock[l.itemId] + (v.type === 'PURCHASE' ? 1 : -1) * stockMove_(l,l.unit));
   });
   IDX = x;
   return x;
@@ -536,7 +612,7 @@ var VIEWS = {
   },
 
   'Stock': function () {
-    var i = edit || { unit:'Pcs', gst:18, openingStock:0, lowStock:0, buyRate:'', sellRate:'' };
+    var i = edit || { unit:'Mtr', gst:18, openingStock:0, lowStock:0, buyRate:'', sellRate:'' };
     return '<div class="card"><div class="grid">' + field('Item name','iName',i.name||'') + field('HSN code','iHsn',i.hsn||'') + field('Unit','iUnit',i.unit) +
       field('GST %','iGst',i.gst,'number','min="0"') + (full() ? field('Purchase rate','iBuy',i.buyRate,'number','step="0.01"') : '') + field('Sale rate','iSell',i.sellRate,'number','step="0.01"') +
       field('Opening stock','iOpen',i.openingStock,'number','step="any"') + field('Low stock alert at','iLow',i.lowStock,'number','step="any"') +
@@ -623,7 +699,7 @@ var REPVIEWS = {
       '<label>Party name<select id="rParty">' + opts(D.parties,filter.party,'All parties') + '</select></label></div>' +
       '<div class="row"><button class="btn" data-act="filter">Show</button><button class="btn alt" data-act="csv">Download CSV</button></div></div>' +
       '<div class="card"><h2>GST summary</h2>' + table(['','#Taxable','#CGST','#SGST','#IGST','#Total'], ['SALE','PURCHASE'].map(function (k) {
-        return '<tr><td>' + (k==='SALE'?'Sales':'Purchases') + '</td>' + t[k].map(function (n) { return '<td class="n">' + money(n) + '</td>'; }).join('') + '</tr>'; })) + '</div>' +
+        return '<tr><td>' + (k==='SALE'?'Sales':'Purchases') + '</td>' + t[k].map(function (n,j) { return '<td class="n">' + ((j===1||j===2)?taxText(n):money(n)) + '</td>'; }).join('') + '</tr>'; })) + '</div>' +
       '<div class="card"><h2>Bill register</h2>' + billTable(list) + '</div>';
   },
   'Day book': function () {
@@ -659,7 +735,7 @@ var REPVIEWS = {
     D.lines.forEach(function (l) {
       var v = vmap[l.voucherId], s = st[l.itemId]; if (!v || !s) return;
       if (!s.last || v.date > s.last) s.last = v.date;
-      if (v.date >= from) { s.qty += l.qty; s.rev += l.amount; s.profit += l.qty * (l.rate - s.item.buyRate); }
+      if (v.date >= from) { var moved=stockMove_(l,l.unit); s.qty=tidyUnits_(s.qty+moved); s.rev+=l.amount; s.profit+=l.amount-moved*s.item.buyRate; }
     });
     var all = Object.keys(st).map(function (k) { return st[k]; });
     var best = all.filter(function (s) { return s.qty > 0; }).sort(function (a, b) { return b.qty - a.qty; }).slice(0, 10);
@@ -705,8 +781,45 @@ function allocHtml() {
 }
 
 /* ---------- bills, challans, purchases ---------- */
-function newDraft(type) { return { type:type, date:today(), partyId:'', number:'', notes:'', due:'', dueTouched:false, paidNow:'', payMode:'Cash', lines:[blankLine()] }; }
-function blankLine() { return { itemId:'', pcs:'', qty:1, rate:0, gst:0 }; }
+function newDraft(type) { return { measurementVersion:2, taxMethod:'perComponent', type:type, date:today(), partyId:'', number:'', notes:'', due:'', dueTouched:false, paidNow:'', payMode:'Cash', lines:[blankLine()] }; }
+function blankLine() { return { itemId:'', qty:1, mtr:'', rate:0, gst:0 }; }
+function editLine(l) {
+  var dim=editDimensions_(l);
+  return {itemId:l.itemId,qty:dim.qty,mtr:dim.mtr,rate:l.rate,gst:l.gst,legacyCount:l.pcs||0};
+}
+function taxText(n) {
+  var v=Math.round(num(n)*1000)/1000;
+  return v.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:3});
+}
+function precisionOptions(t) {
+  if(draft.type==='CHALLAN' || t.igst) return '';
+  var p=partyOf(draft.partyId)||{};
+  if(!p.state || !D.settings.state || p.state.trim().toLowerCase()!==D.settings.state.trim().toLowerCase())return '';
+  var amounts=billMath_(draft.lines,false,false,'perComponent'),split=billMath_(draft.lines,false,false,'equalSplit');
+  if(amounts.total===split.total) return '';
+  var keep=draft.taxMethod==='equalSplit';
+  return '<label class="tax-choice">GST precision for this bill<select id="taxChoice" aria-label="GST precision">'+
+   '<option value="perComponent"'+(keep?'':' selected')+'>Two decimals each · ₹'+money(amounts.total)+'</option>'+
+   '<option value="equalSplit"'+(keep?' selected':'')+'>Split total GST equally · ₹'+money(split.total)+'</option></select></label>'+
+   '<span class="mute precision-note">'+(keep?'Internal calculation. A half-paisa may appear in each component. Check before e-invoicing.':'Each tax is calculated per line to the nearest paisa.')+
+    (draft.type==='PURCHASE'?' Check against the supplier bill.':'')+'</span>';
+}
+function currentTotals() {
+  var p=partyOf(draft.partyId) || {};
+  var inter=D.settings.state && p.state && D.settings.state.trim().toLowerCase()!==p.state.trim().toLowerCase();
+  return billMath_(draft.lines,draft.type==='CHALLAN',inter,draft.taxMethod);
+}
+function displayMeasures(lines) {
+  var qty=0, metres=0;
+  lines.forEach(function(l){
+    if(l.mtr>0) { qty+=num(l.qty); metres+=num(l.qty)*num(l.mtr); }
+    else if (l.mtr==null || l.mtr===0) {
+      if (isMetre_(l.unit)) metres+=num(l.qty);
+      else qty+=num(l.qty);
+    }
+  });
+  return {qty:tidyUnits_(qty),metres:tidyUnits_(metres)};
+}
 function partyOf(id) { return indexes().parties[id]; }
 function setDefaultDue() {
   if (draft.dueTouched || draft.type === 'CHALLAN') return;
@@ -722,11 +835,7 @@ function partyHint() {
   return (p.phone ? callBtn(p.phone) + ' ' : '') + (side === 'R' ? 'They owe you ' : 'You owe them ') + '<b>₹' + money(Math.max(s.due, 0)) + '</b>' + (od > 0.005 && side === 'R' ? ', overdue <b class="bad">₹' + money(od) + '</b>' : '') +
     (side === 'R' && p.creditLimit > 0 ? '. Credit limit ₹' + money(p.creditLimit) : '') + (draft.type !== 'CHALLAN' ? '. GST: ' + (D.settings.state && p.state && D.settings.state !== p.state ? 'IGST (other state)' : 'CGST + SGST (same state)') : '');
 }
-function draftTotal() {
-  var sub = 0, tax = 0;
-  draft.lines.forEach(function (l) { var a = Math.round(l.qty*l.rate*100)/100; sub += a; tax += a*l.gst/100; });
-  return draft.type === 'CHALLAN' ? sub : Math.round(Math.round((sub+tax)*100)/100);
-}
+function draftTotal() { return currentTotals().total; }
 function voucherView(type) {
   if (!draft || draft.type !== type) draft = newDraft(type);
   var sale = type === 'SALE', ch = type === 'CHALLAN', buyer = type !== 'PURCHASE';
@@ -742,7 +851,7 @@ function voucherView(type) {
   var sv = justSaved && D.vouchers.find(function (x) { return x.id === justSaved; });
   if (sv && sv.type === type) banner = '<div class="card" style="border:2px solid var(--brand)"><b>' + noun.charAt(0).toUpperCase() + noun.slice(1) + ' ' + esc(sv.number) + ' saved.</b>' + (ch ? '' : ' Total ₹' + money(sv.total)) +
     '<div class="row"><button class="btn" data-act="print" data-id="' + sv.id + '">Print A4 ' + noun + '</button><button class="btn alt" data-act="receipt" data-id="' + sv.id + '">Print small receipt</button><button class="btn alt" data-act="share" data-id="' + sv.id + '">Share PDF on WhatsApp</button></div></div>';
-  var cols = ch ? ['pcs','qty','rate'] : ['pcs','qty','rate','gst'];
+  var cols = ch ? ['qty','mtr','rate'] : ['qty','mtr','rate','gst'];
   return banner + '<div class="card"><div class="grid">' +
     '<label>Party name<select data-f="partyId">' + opts(parties, draft.partyId, 'Select ' + (buyer?'customer':'supplier')) + '</select></label>' +
     '<label>Date<input type="date" data-f="date" value="' + draft.date + '"></label>' +
@@ -751,21 +860,26 @@ function voucherView(type) {
     '<label>Note<input data-f="notes" value="' + esc(draft.notes) + '"></label>' +
     (ch || editing ? '' : '<label>' + (sale ? 'Received now ₹' : 'Paid now ₹') + '<input type="number" min="0" step="0.01" data-f="paidNow" value="' + esc(draft.paidNow) + '"></label><label id="modeBox" style="' + (num(draft.paidNow) > 0 ? '' : 'display:none') + '">Mode' + modeSelect('data-f="payMode"', draft.payMode) + '</label>') +
     '</div><p id="hint" class="mute" style="margin:8px 0 0">' + partyHint() + '</p>' +
-    '<div class="scroll" id="lines"><table><thead><tr><th>Item</th><th>Pcs/Than</th><th>Qty/Mtr</th><th>' + (ch?'Rate (optional)':'Rate') + '</th>' + (ch?'':'<th>GST %</th>') + '<th class="n">Amount</th><th></th></tr></thead><tbody>' +
+    '<p class="measure-help">Enter metres per unit in <b>Mtr</b>. Use 1 for a flat unit rate.</p><div class="scroll" id="lines"><table><thead><tr><th>Item</th><th>Qty</th><th>Mtr</th><th>' + (ch?'Rate (optional)':'Rate') + '</th>' + (ch?'':'<th>GST %</th>') + '<th class="n">Amount</th><th></th></tr></thead><tbody>' +
     draft.lines.map(function (l, k) {
       return '<tr><td><select data-l="itemId" data-k="' + k + '">' + opts(D.items, l.itemId, 'Select item') + '</select></td>' +
-        cols.map(function (f) { return '<td><input type="number" min="0" step="any" data-l="' + f + '" data-k="' + k + '" value="' + esc(l[f]) + '"></td>'; }).join('') +
-        '<td class="n" id="amt' + k + '">' + money(l.qty*l.rate) + '</td><td><button class="btn alt sm" data-act="delLine" data-k="' + k + '" aria-label="Remove row">✕</button></td></tr>';
+        cols.map(function (f) { return '<td><input type="number" min="0" step="any" inputmode="decimal" aria-label="' + ({qty:'Qty',mtr:'Mtr',rate:'Rate',gst:'GST %'})[f] + '" data-l="' + f + '" data-k="' + k + '" value="' + esc(l[f]) + '"></td>'; }).join('') +
+        '<td class="n" id="amt' + k + '">' + money(lineAmount_(l)) + '</td><td><button class="btn alt sm" data-act="delLine" data-k="' + k + '" aria-label="Remove row">✕</button></td></tr>';
     }).join('') + '</tbody></table></div>' +
-    '<p id="totals">' + totalsText() + '</p>' +
+    '<div id="totals">' + totalsText() + '</div>' +
     '<div class="row"><button class="btn alt" data-act="addLine">+ Add item</button><button class="btn" data-act="saveVoucher">' + (editing ? 'Save changes' : 'Save ' + noun) + '</button></div></div>' +
     '<div class="card"><h2>Recent</h2>' + billTable(D.vouchers.filter(function (v) { return v.type===type; }).slice(-25)) + '</div>';
 }
 function totalsText() {
-  var sub = 0, tax = 0, q = 0;
-  draft.lines.forEach(function (l) { var a = Math.round(l.qty*l.rate*100)/100; sub += a; tax += a*l.gst/100; q += Number(l.qty) || 0; });
-  if (draft.type === 'CHALLAN') return 'Total quantity <b>' + q + '</b>' + (sub > 0 ? ' &nbsp; Value ₹' + money(sub) : '');
-  return 'Taxable ₹' + money(sub) + ' &nbsp; GST ₹' + money(tax) + ' &nbsp; <b>Total ₹' + money(Math.round(Math.round((sub+tax)*100)/100)) + '</b>';
+  var t=currentTotals(), d=displayMeasures(draft.lines);
+  var info='Qty <b>'+d.qty+'</b> &nbsp; Total Mtr <b>'+d.metres+'</b>';
+  if (draft.lines.some(function(l){var it=indexes().byItem[l.itemId];return it && l.mtr>0 && Number(l.mtr)!==1 && !isMetre_(it.unit);}))
+    info+='<br><span class="bad">Stock uses total metres. Check the unit and opening stock for this item in Stock.</span>';
+  if(draft.type==='CHALLAN') return info+(t.taxable?' &nbsp; Value ₹'+money(t.taxable):'');
+  var p=partyOf(draft.partyId)||{},split=!D.settings.state||!p.state?'GST ₹'+money(t.tax):
+    t.igst?'IGST ₹'+money(t.igst):'CGST ₹'+taxText(t.cgst)+' &nbsp; SGST ₹'+taxText(t.sgst);
+  return info+'<br>Taxable ₹'+money(t.taxable)+' &nbsp; '+split+
+    ' &nbsp; <b>Total ₹'+money(t.total)+'</b>'+precisionOptions(t);
 }
 function typeLabel(v) { return v.type === 'SALE' ? 'Sale' : v.type === 'PURCHASE' ? 'Purchase' : (v.status === 'BILLED' ? 'Challan (billed)' : 'Challan'); }
 function billTable(list) {
@@ -787,14 +901,14 @@ function reportRows() {
 
 /* ---------- print, PDF and download ---------- */
 function inWords(n) {
-  n = Math.round(n);
+  n = Math.trunc(n);
   if (n === 0) return 'Zero';
   var a = ['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'];
   var b = ['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
   function two(x) { return x < 20 ? a[x] : b[Math.floor(x/10)] + (x%10 ? ' ' + a[x%10] : ''); }
   function three(x) { return (x >= 100 ? a[Math.floor(x/100)] + ' Hundred' + (x%100 ? ' ' : '') : '') + (x%100 ? two(x%100) : ''); }
   var parts = [], cr = Math.floor(n/10000000), lk = Math.floor(n/100000)%100, th = Math.floor(n/1000)%100, rest = n%1000;
-  if (cr) parts.push(three(cr) + ' Crore');
+  if (cr) parts.push(inWords(cr) + ' Crore');
   if (lk) parts.push(two(lk) + ' Lakh');
   if (th) parts.push(two(th) + ' Thousand');
   if (rest) parts.push(three(rest));
@@ -813,33 +927,40 @@ function billHtml(id, mode) {
   var ls = D.lines.filter(function (l) { return l.voucherId===id; });
   var small = mode === 'small', sale = v.type === 'SALE', ch = v.type === 'CHALLAN';
   var showRate = !ch || v.total > 0;
-  var qtyTotal = ls.reduce(function (a, l) { return a + l.qty; }, 0), pcsTotal = ls.reduce(function (a, l) { return a + (l.pcs || 0); }, 0);
-  var words = 'Rupees ' + inWords(v.total) + ' Only';
+  var measures=displayMeasures(ls), qtyTotal=measures.qty, mtrTotal=measures.metres;
+  var isNew=ls.some(function(l){return l.mtr>0;});
+  function printedItem(l) {
+    return esc(l.itemName)+(l.pcs>0?' <small>(original count '+num(l.pcs)+')</small>':'');
+  }
+  var wholePaise=cents_(v.total), changePaise=wholePaise%100;
+  var words='Rupees '+inWords(Math.floor(wholePaise/100))+
+    (changePaise?' and '+inWords(changePaise)+(changePaise===1?' Paisa':' Paise'):'')+' Only';
   var title = (sale ? 'TAX INVOICE' : ch ? 'DELIVERY CHALLAN' : 'PURCHASE RECORD') + (v.status==='CANCELLED' ? ' (CANCELLED)' : '');
+  if(v.provisional) title=ch?'PROVISIONAL CHALLAN':sale?'PROVISIONAL BILL':'PROVISIONAL PURCHASE';
   var head = '<div class="c"><h1>' + esc(s.company||'') + '</h1>' + (s.address ? '<div>' + esc(s.address) + '</div>' : '') +
     (s.phone ? '<div>Phone: ' + esc(s.phone) + '</div>' : '') + (s.gstin ? '<div>GSTIN: ' + esc(s.gstin) + '</div>' : '') + '</div>';
-  var sums = ch ? [] : [['Taxable',v.taxable],['CGST',v.cgst],['SGST',v.sgst],['IGST',v.igst],['Round off',v.roundOff],['Total ₹',v.total]]
+  var sums = ch ? [] : [['Taxable',v.taxable],['CGST',v.cgst],['SGST',v.sgst],['IGST',v.igst],['Original round off',v.roundOff],['Total ₹',v.total]]
     .filter(function (x) { return x[1] !== 0 || x[0]==='Total ₹'; });
   if (small) {
     var items = ls.map(function (l) {
-      return '<tr><td colspan="3">' + esc(l.itemName) + '</td></tr><tr><td>' + (l.pcs ? l.pcs + ' pcs, ' : '') + l.qty + ' ' + esc(l.unit) + (showRate ? ' x ' + money(l.rate) : '') + '</td><td class="n">' + (!ch && l.gst ? l.gst + '%' : '') + '</td><td class="n">' + (showRate ? money(l.amount) : '') + '</td></tr>';
+      return '<tr><td colspan="3">' + printedItem(l) + '</td></tr><tr><td>' + (l.mtr>0 ? l.qty+' × '+l.mtr+' Mtr' : l.qty+' '+esc(l.unit)) + (showRate ? ' x ' + money(l.rate) : '') + '</td><td class="n">' + (!ch && l.gst ? l.gst + '%' : '') + '</td><td class="n">' + (showRate ? money(l.amount) : '') + '</td></tr>';
     }).join('');
-    var tot = sums.map(function (x) { return '<tr><td colspan="2" class="n">' + x[0] + '</td><td class="n">' + (x[0]==='Total ₹' ? '<b>' + money(x[1]) + '</b>' : money(x[1])) + '</td></tr>'; }).join('');
+    var tot = sums.map(function (x) { return '<tr><td colspan="2" class="n">' + x[0] + '</td><td class="n">' + (x[0]==='Total ₹' ? '<b>' + money(x[1]) + '</b>' : taxText(x[1])) + '</td></tr>'; }).join('');
     return { title:v.number, css:'@page{size:80mm auto;margin:3mm}body{margin:0;width:72mm;font:12px monospace}table{margin:3px 0}th,td{border:0;padding:1px 0}hr{border:0;border-top:1px dashed #000;margin:5px 0}h1{font-size:16px}',
       body: head + '<div class="c"><b>' + title + '</b></div><hr>No: <b>' + esc(v.number) + '</b><br>Date: ' + dmy(v.date) + '<br>Party: ' + esc(v.partyName) +
       (p.phone ? '<br>Phone: ' + esc(p.phone) : '') + '<hr><table>' + items + '</table><hr>' +
-      (ch ? '<div>' + (pcsTotal ? 'Total pcs: <b>' + pcsTotal + '</b> &nbsp; ' : '') + 'Total quantity: <b>' + qtyTotal + '</b></div><div class="c" style="margin-top:8px">Goods delivered. Not a tax invoice.</div>' :
-        '<table>' + tot + '</table><hr><div>' + words + '</div><div class="c" style="margin-top:8px">Thank you. Visit again.</div>') };
+      (ch ? '<div>' + 'Qty <b>' + qtyTotal + '</b> &nbsp; Total Mtr <b>' + mtrTotal + '</b></div><div class="c" style="margin-top:8px">Goods delivered. Not a tax invoice.</div>' :
+        (isNew ? '<div>Qty '+qtyTotal+' &nbsp; Total Mtr '+mtrTotal+'</div>':'')+'<table>' + tot + '</table><hr><div>' + words + '</div><div class="c" style="margin-top:8px">Thank you. Visit again.</div>') };
   }
   var rows = ls.map(function (l, k) {
-    return '<tr><td>' + (k+1) + '</td><td>' + esc(l.itemName) + '</td><td>' + esc(l.hsn) + '</td><td class="n">' + (l.pcs || '') + '</td><td class="n">' + l.qty + ' ' + esc(l.unit) + '</td>' +
+    return '<tr><td>' + (k+1) + '</td><td>' + printedItem(l) + '</td><td>' + esc(l.hsn) + '</td><td class="n">' + (l.mtr>0 ? l.qty : l.qty+' '+esc(l.unit)) + '</td><td class="n">' + (l.mtr>0 ? l.mtr : '—') + '</td>' +
       (ch ? (showRate ? '<td class="n">' + money(l.rate) + '</td><td class="n">' + money(l.amount) + '</td>' : '') :
         '<td class="n">' + money(l.rate) + '</td><td class="n">' + l.gst + '%</td><td class="n">' + money(l.amount) + '</td>') + '</tr>';
   }).join('');
-  var heads = '<th>#</th><th>Item</th><th>HSN</th><th class="n">PCS/THAN</th><th class="n">QTY/MTR</th>' + (ch ? (showRate ? '<th class="n">Rate</th><th class="n">Amount</th>' : '') :
+  var heads = '<th>#</th><th>Item</th><th>HSN</th><th class="n">Qty</th><th class="n">Mtr</th>' + (ch ? (showRate ? '<th class="n">Rate</th><th class="n">Amount</th>' : '') :
     '<th class="n">Rate</th><th class="n">GST</th><th class="n">Amount</th>');
-  var foot = ch ? '<tr><td colspan="3" class="n"><b>Total</b></td><td class="n"><b>' + (pcsTotal || '') + '</b></td><td class="n"><b>' + qtyTotal + '</b></td>' + (showRate ? '<td></td><td class="n"><b>' + money(v.total) + '</b></td>' : '') + '</tr>' :
-    sums.map(function (x) { return '<tr><td class="n" colspan="7">' + (x[0]==='Total ₹' ? '<b>Total ₹</b>' : x[0]) + '</td><td class="n">' + (x[0]==='Total ₹' ? '<b>' + money(x[1]) + '</b>' : money(x[1])) + '</td></tr>'; }).join('');
+  var foot = ch ? '<tr><td colspan="3" class="n"><b>Total</b></td><td class="n"><b>' + qtyTotal + '</b></td><td class="n"><b>' + mtrTotal + '</b></td>' + (showRate ? '<td></td><td class="n"><b>' + money(v.total) + '</b></td>' : '') + '</tr>' :
+    sums.map(function (x) { return '<tr><td class="n" colspan="7">' + (x[0]==='Total ₹' ? '<b>Total ₹</b>' : x[0]) + '</td><td class="n">' + (x[0]==='Total ₹' ? '<b>' + money(x[1]) + '</b>' : taxText(x[1])) + '</td></tr>'; }).join('');
   var nb = 'style="border:0"';
   var sign = ch ?
     '<div style="border:1px solid #999;padding:8px;margin-top:14px"><b>Goods received in good condition.</b><table style="border:0;margin:42px 0 0"><tr><td ' + nb + '>Receiver name: ____________</td><td ' + nb + '>Signature / stamp: ____________</td><td style="border:0;text-align:right">Date: ________</td></tr></table></div>' +
@@ -850,6 +971,7 @@ function billHtml(id, mode) {
       '<table><tr><td style="width:60%"><b>' + (sale ? 'Billed to' : ch ? 'Deliver to' : 'Supplier') + '</b><br>' + esc(v.partyName) + (p.address ? '<br>' + esc(p.address) : '') + (p.phone ? '<br>Phone: ' + esc(p.phone) : '') +
       (p.state ? '<br>State: ' + esc(p.state) : '') + (p.gstin ? '<br>GSTIN: ' + esc(p.gstin) : '') + '</td><td>' + (sale ? 'Invoice' : ch ? 'Challan' : 'Bill') + ' no: <b>' + esc(v.number) + '</b><br>Date: ' + dmy(v.date) + (sale && v.due ? '<br>Due date: ' + dmy(v.due) : '') + (v.notes ? '<br>' + esc(v.notes) : '') + '</td></tr></table>' +
       '<table><tr>' + heads + '</tr>' + rows + foot + '</table>' +
+      (isNew && !ch ? '<p>Qty <b>'+qtyTotal+'</b> &nbsp; Total Mtr <b>'+mtrTotal+'</b></p>':'') +
       (ch ? '<p>This is a delivery challan, not a tax invoice.</p>' : '<p><b>Amount in words:</b> ' + words + '</p>') + sign + '</div>';
   };
   return { title:v.number, css:'@page{size:A4;margin:12mm}body{margin:0}',
@@ -913,15 +1035,16 @@ function loadQueue() {
   var uid = ukey(me && me.name); if (!uid) return Promise.resolve();
   var a = []; try { a = JSON.parse(localStorage.getItem('bbq_' + uid) || '[]'); } catch (e) { /* ignore */ }
   return kvGet('queue_' + uid).catch(function () { return null; }).then(function (b) {
+    if (!me || ukey(me.name)!==uid) return;
     var seen = {}, merged = [];
-    (b || []).concat(a || [], Q).forEach(function (i) { if (i && i.reqId && !seen[i.reqId]) { seen[i.reqId] = 1; merged.push(i); } });
+    (b || []).concat(a || [], Q).forEach(function (i) { if (i && (!i.user || ukey(i.user)===uid) && i.reqId && !seen[i.reqId]) { seen[i.reqId] = 1; merged.push(i); } });
     merged.sort(function (x, y) { return x.at - y.at; });
     Q = merged; renderQbar();
   });
 }
 function removeQ(it) { Q = Q.filter(function (i) { return i !== it; }); persistQueue().catch(function () {}); renderQbar(); }
 function saveSnapshot() {
-  if (!me || !D) return;
+  if (!me || !D || !token) return;
   clearTimeout(snapTimer);
   snapTimer = setTimeout(function () { try { kvSet('snap_' + ukey(me.name), JSON.parse(JSON.stringify(D))).catch(function () {}); kvSet('last', { id:ukey(me.name), name:me.name }).catch(function () {}); } catch (e) { /* ignore */ } }, 800);
 }
@@ -976,6 +1099,10 @@ function syncQueue() {
   if (!it) { renderQbar(); return; }
   syncing = true; busy = true; renderQbar();
   var data = it.data; data.reqId = it.reqId;
+  if(it.action==='saveVoucher' && data.measurementVersion===2 && D.measurementVersion!==2){
+    syncing=false; busy=false;
+    return say('The server needs the Qty × Mtr update. Your bill is still on this device.');
+  }
   var again = function () { syncing = false; busy = false; syncQueue(); };
   var reload = function () { rpc('getAll', [token], function (d) { acceptSnapshot(d); again(); }, function (e) { syncing = false; busy = false; netFail(e); }); };
   rpc('api', [token, it.action, data, D.revision], function (r) {
@@ -986,6 +1113,7 @@ function syncQueue() {
     }
     if (r.dup) { applyQueueResult(it); return reload(); }
     try { applyResponse(r); } catch (e) { D.revision = 'reload-required'; }
+    if(it.action==='saveVoucher' && r.result && justQueued===it.reqId) { justSaved=r.result; justQueued=null; }
     applyQueueResult(it); render(); again();
   }, function (e) { syncing = false; busy = false; netFail(e, it); });
 }
@@ -997,16 +1125,20 @@ function netFail(e, it) {
 function r2(x) { return Math.round(x * 100) / 100; }
 /* A provisional copy of a waiting bill (same layout, number given after upload). */
 function provisional(it) {
-  var d = it.data, p = partyOf(d.partyId) || {}, taxed = d.type !== 'CHALLAN', id = 'pending-' + it.reqId, taxable = 0, tax = 0;
-  var inter = taxed && D.settings.state && p.state && String(D.settings.state).trim().toLowerCase() !== String(p.state).trim().toLowerCase();
-  var lines = (d.lines || []).map(function (l) {
-    var x = D.items.filter(function (i) { return i.id === l.itemId; })[0] || {}, qty = Number(l.qty) || 0, rate = Number(l.rate) || 0, gst = taxed ? (Number(l.gst) || 0) : 0, amt = r2(qty * rate);
-    taxable = r2(taxable + amt); tax += amt * gst / 100;
-    return { voucherId:id, itemId:l.itemId, itemName:x.name || '', hsn:x.hsn || '', unit:x.unit || '', qty:qty, rate:rate, gst:gst, amount:amt, pcs:Number(l.pcs) || 0 };
+  var d=it.data, p=partyOf(d.partyId)||{}, ch=d.type==='CHALLAN', id='pending-'+it.reqId;
+  var inter=!ch && D.settings.state && p.state && String(D.settings.state).trim().toLowerCase()!==String(p.state).trim().toLowerCase();
+  var lines=(d.lines||[]).map(function(l){
+    var item=indexes().byItem[l.itemId]||{};
+    var x={voucherId:id,itemId:l.itemId,itemName:item.name||'',hsn:item.hsn||'',unit:item.unit||'',
+      qty:num(l.qty),rate:num(l.rate),gst:ch?0:num(l.gst),pcs:num(l.pcs||l.legacyCount)};
+    if(l.mtr!==undefined) x.mtr=num(l.mtr);
+    x.amount=lineAmount_(x);
+    return x;
   });
-  var total = taxed ? Math.round(r2(taxable + tax)) : taxable;
-  return { v:{ id:id, type:d.type, number:'PENDING (provisional)', date:d.date, partyId:d.partyId, partyName:p.name || '', taxable:taxable, cgst:inter ? 0 : r2(tax / 2), sgst:inter ? 0 : r2(tax / 2), igst:inter ? r2(tax) : 0,
-    roundOff:r2(total - taxable - tax), total:total, status:'ACTIVE', notes:'', ref:'', due:d.due || '' }, lines:lines };
+  var v=billMath_(lines,ch,inter,d.taxMethod);
+  Object.assign(v,{id:id,type:d.type,number:d.type==='PURCHASE'?d.number:'Pending sync',date:d.date,
+    partyId:d.partyId,partyName:p.name||'',status:'ACTIVE',provisional:true,notes:d.notes||'',ref:'',due:d.due||''});
+  return {v:v,lines:lines};
 }
 function printPending(reqId, mode) {
   var it = Q.filter(function (i) { return i.reqId === reqId; })[0]; if (!it) return;
@@ -1055,8 +1187,9 @@ function loadQueueFile(f) {
 }
 function renderQbar() {
   var el = $('#qbar'); if (!el) return;
-  var n = Q.length, bad = Q.filter(function (i) { return i.error; }).length, off = isOffline();
-  if (!n && !off) { el.style.display = 'none'; return; }
+  var n = Q.length, bad = Q.filter(function (i) { return i.error; }).length, off = isOffline() || !token;
+  if (!me) { el.style.display='none'; return; }
+  if (!n && !off && token) { el.style.display = 'none'; return; }
   el.style.display = 'flex'; el.className = off ? 'off' : '';
   el.innerHTML = '<span>' + (off ? '<b>● Offline.</b> ' : '') + (n ? n + (n === 1 ? ' entry is' : ' entries are') + ' waiting to upload' + (bad ? ' (' + bad + ' need attention)' : '') + '.' : 'You can keep working. Entries are saved on this phone.') + '</span>' +
     (n ? '<span class="row"><button class="btn sm" data-act="syncNow">' + (token ? 'Upload now' : 'Log in to upload') + '</button><button class="btn alt sm" data-act="showQ">View</button></span>' : '');
@@ -1070,9 +1203,26 @@ var ACTIONS = {
   delLine: function (b) { draft.lines.splice(+b.dataset.k,1); if (!draft.lines.length) draft.lines.push(blankLine()); render(); },
   saveVoucher: function () {
     var warns = [], party = partyOf(draft.partyId);
+    if (D.measurementVersion!==2) return say('Open the updated app online once before saving new bills.');
+    if (!party) return say('Select a party.');
+    if (!draft.date) return say('Enter the date.');
+    if (draft.type==='PURCHASE' && !String(draft.number).trim()) return say('Enter the supplier bill number.');
+    if (draft.type!=='CHALLAN' && (!party.state || !D.settings.state)) return say('Set the business and party states before billing.');
+    for(var k=0;k<draft.lines.length;k++) {
+      var issue=lineIssue_(draft.lines[k],draft.type==='CHALLAN',false);
+      if(issue) return say('Line '+(k+1)+'. '+issue);
+    }
+    if (draft.id) {
+      var saved=findV(draft.id);
+      if(saved && (saved.roundOff || saved.cgst!==saved.sgst) && cents_(saved.total)!==cents_(draftTotal()))
+        warns.push({t:'Check the new bill total',x:'This older entry used a different rounding method. Saving changes the total from ₹'+money(saved.total)+' to ₹'+money(draftTotal())+'. Check the original first.'});
+    }
     if (draft.type !== 'PURCHASE') {
-      var want = {}; draft.lines.forEach(function (l) { want[l.itemId] = (want[l.itemId]||0) + Number(l.qty); });
-      var back = {}; if (draft.id) D.lines.forEach(function (l) { if (l.voucherId === draft.id) back[l.itemId] = (back[l.itemId]||0) + Number(l.qty); });
+      var want = {}; draft.lines.forEach(function (l) { want[l.itemId] = tidyUnits_((want[l.itemId]||0) + stockMove_(l,(indexes().byItem[l.itemId]||{}).unit)); });
+      var back = {}; if (draft.id || draft.fromChallan) D.lines.forEach(function(l) {
+        if (l.voucherId===draft.id || (draft.fromChallan||[]).indexOf(l.voucherId)>=0)
+          back[l.itemId]=tidyUnits_((back[l.itemId]||0)+stockMove_(l,l.unit));
+      });
       var short = D.items.filter(function (i) { return want[i.id] > stockOf(i) + (back[i.id] || 0); }).map(function (i) { return i.name; });
       if (short.length) warns.push({ t:'Not enough stock', x:short.join(', ') + ': saving will make stock negative. Save anyway?' });
     }
@@ -1085,8 +1235,8 @@ var ACTIONS = {
   },
   editVoucher: function (b) {
     var v = findV(b.dataset.id);
-    draft = { id:v.id, type:v.type, date:v.date, partyId:v.partyId, number:v.number, notes:v.notes || '', due:v.due || '', dueTouched:true, paidNow:'', payMode:'Cash',
-      lines:D.lines.filter(function (l) { return l.voucherId === v.id; }).map(function (l) { return { itemId:l.itemId, pcs:l.pcs || '', qty:l.qty, rate:l.rate, gst:l.gst }; }) };
+    draft = { measurementVersion:2, taxMethod:v.taxMethod||'perComponent', id:v.id, type:v.type, date:v.date, partyId:v.partyId, number:v.number, notes:v.notes || '', due:v.due || '', dueTouched:true, paidNow:'', payMode:'Cash',
+      lines:D.lines.filter(function (l) { return l.voucherId === v.id; }).map(editLine) };
     if (!draft.lines.length) draft.lines.push(blankLine());
     tab = v.type === 'SALE' ? 'Sale Bill' : v.type === 'PURCHASE' ? 'Purchase' : 'Challan'; justSaved = null; render(); window.scrollTo(0,0);
   },
@@ -1098,7 +1248,7 @@ var ACTIONS = {
     draft.due = addDays(draft.date, p ? p.creditDays || 0 : 0);
     draft.lines = D.lines.filter(function (l) { return l.voucherId === c.id; }).map(function (l) {
       var it = D.items.find(function (i) { return i.id === l.itemId; }) || {};
-      return { itemId:l.itemId, pcs:l.pcs || '', qty:l.qty, rate:l.rate || it.sellRate || 0, gst:it.gst || 0 }; });
+      var entry=editLine(l); entry.rate=l.rate || it.sellRate || 0; entry.gst=it.gst || 0; return entry; });
     tab = 'Sale Bill'; justSaved = null; render(); window.scrollTo(0,0);
   },
   cancelVoucher: function (b) { var v = findV(b.dataset.id);
@@ -1118,6 +1268,7 @@ var ACTIONS = {
   showQ: function () { moreOpen = false; showQ = true; render(); window.scrollTo(0,0); },
   hideQ: function () { showQ = false; render(); },
   syncNow: function () {
+    if(busy || syncing) return say('Already uploading.');
     if (!Q.length) return say('Nothing is waiting.');
     if (!token) return showLogin('Log in to upload your waiting entries.');
     if (navigator.onLine === false) return say('Still no internet.');
@@ -1125,8 +1276,8 @@ var ACTIONS = {
   },
   qprint: function (b) { printPending(b.dataset.req, 'a4'); },
   qreceipt: function (b) { printPending(b.dataset.req, 'small'); },
-  qretry: function (b) { var it = Q.filter(function (i) { return i.reqId === b.dataset.req; })[0]; if (it) { it.error = ''; it.tries = 0; persistQueue().catch(function () {}); render(); syncQueue(); } },
-  qdiscard: function (b) {
+  qretry: function (b) { if(syncing || busy) return; var it = Q.filter(function (i) { return i.reqId === b.dataset.req; })[0]; if (it) { it.error = ''; it.tries = 0; persistQueue().catch(function () {}); render(); syncQueue(); } },
+  qdiscard: function (b) { if(syncing || busy) return;
     var it = Q.filter(function (i) { return i.reqId === b.dataset.req; })[0]; if (!it) return;
     ask('Discard this entry?', qLabel(it) + '. It has NOT been saved to Google Sheets. If you discard it, it is gone. Save a copy to the phone first if you are unsure.', 'Yes, discard', function () { removeQ(it); render(); }, true);
   },
@@ -1168,7 +1319,7 @@ var ACTIONS = {
   login: function () {
     if (busy) return;
     var name = val('lName').trim(), pin = val('lPin');
-    if (isOffline()) return offlineLogin(name, pin);
+    if (navigator.onLine===false) return offlineLogin(name, pin);
     busy = true; say('Sending email code...');
     rpc('beginEmailLogin', [name, pin], function (r) {
       busy = false; pendingLogin = {name:name, pin:pin, challenge:r.challenge}; showCode(r);
@@ -1199,6 +1350,7 @@ var ACTIONS = {
     }, false);
   },
   logout: function () {
+    if(busy || syncing) return say('Please wait until saving finishes.');
     if (Q.length && !confirm('You have ' + Q.length + ' entries waiting to upload. They stay safely on this phone. Log out anyway?')) return;
     var t = token; showLogin(); try { rpc('logout', [t], function () {}, function () {}); } catch (e) { /* ignore */ }
   },
@@ -1236,6 +1388,11 @@ document.addEventListener('keydown', function (e) {
 document.addEventListener('input', function (e) {
   var el = e.target;
   if (el.dataset.pageSearch !== undefined) { var i = Number(el.dataset.pageSearch); if (PAGES[i]) { PAGES[i].query = el.value; PAGES[i].page = 0; updatePage(i); } return; }
+  if (el.id==='taxChoice') {
+    draft.taxMethod=el.value;
+    $('#totals').innerHTML=totalsText();
+    return;
+  }
   if (el.id === 'pGstin') { var st = STATES.find(function (x) { return x[0] === el.value.slice(0,2); }); if (st && $('#pState')) $('#pState').value = st[1]; }
   if (el.dataset.ins) { ins = Number(el.value); render(); return; }
   if (el.dataset.p) {
@@ -1250,7 +1407,7 @@ document.addEventListener('input', function (e) {
     draft[el.dataset.f] = el.value;
     if (el.dataset.f === 'due') draft.dueTouched = true;
     if (el.dataset.f === 'paidNow' && $('#modeBox')) $('#modeBox').style.display = num(el.value) > 0 ? '' : 'none';
-    if (el.dataset.f === 'partyId' || el.dataset.f === 'date') { setDefaultDue(); $('#hint').innerHTML = partyHint(); }
+    if (el.dataset.f === 'partyId' || el.dataset.f === 'date') { setDefaultDue(); $('#hint').innerHTML = partyHint(); $('#totals').innerHTML=totalsText(); }
   }
   if (el.dataset.l) {
     var l = draft.lines[+el.dataset.k], f = el.dataset.l;
@@ -1262,7 +1419,7 @@ document.addEventListener('input', function (e) {
       render();
     } else {
       l[f] = el.value;
-      $('#amt' + el.dataset.k).textContent = money(l.qty*l.rate);
+      $('#amt' + el.dataset.k).textContent = money(lineAmount_(l));
       $('#totals').innerHTML = totalsText();
     }
   }
