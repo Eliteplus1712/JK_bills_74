@@ -4,15 +4,35 @@
 <title>J.K Billing</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b5d4f">
+<meta name="apple-mobile-web-app-title" content="J.K Billing">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="jk-billing-192.png">
+<link rel="apple-touch-icon" href="jk-billing-180.png">
 <script>window.API_URL = 'https://script.google.com/macros/s/AKfycbzhUDaA5JhHHKINBKBZA8W14JELTYDLKC69j2sCDOyVJpd9VQTIaHmGMzCRikW_XFBQ/exec';</script>
 
 <meta charset="utf-8">
 <style>
+.wallet{padding:18px;border-color:#c0d9d3;background:#fff}
+.wallet-head{display:flex;gap:12px;flex-wrap:wrap;align-items:baseline;justify-content:space-between;margin:0 0 12px}
+.wallet-head h2{margin:0}.wallet-head span,.bank-note{color:var(--mute);font-size:13px}
+.wallet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(162px,1fr));gap:10px}
+.balance-part{text-align:left;cursor:pointer;background:#eff7f4;border:1px solid #daeae4;border-radius:10px;padding:14px;min-width:0;color:#11453c;font:inherit}
+.balance-part span{display:block;font-size:13px;font-weight:550}
+.balance-part strong{display:block;font-weight:675;line-height:1.25;margin-top:6px;font-size:clamp(16px,2.3vw,22px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.balance-part[data-book="Bank"]{background:#07574e;color:white;border-color:#07574e}
+.balance-part[data-book="Unassigned"]{background:#fff5df;color:#7e4813;border-color:#f2dcaf}
+.balance-part:hover,.balance-part:focus-visible{outline:2px solid #ce8d1b;outline-offset:1px}
+.bank-note{margin:10px 0 0}.bank-details summary{cursor:pointer;font-size:15px;color:var(--brand);font-weight:650}
+.bank-details[open] summary{margin-bottom:12px}.bank-details .row{margin-bottom:10px}
+.bank-setup{margin-top:18px;border-top:1px solid var(--line);padding:12px 0 0}
+.bank-setup p{margin:0 0 12px}.bank-setup .notice{background:#fff4db;padding:10px 14px;border-radius:7px}
+.bank-setup .preview-bank{color:var(--brand);font-weight:600;margin:10px 0 0}
+#assignAccountWrap{margin-top:12px}.auth-brand{display:flex;gap:12px;align-items:center;margin-bottom:16px}
+.auth-brand img{border-radius:12px;display:block;width:54px;height:54px}
+.auth-brand strong{font-size:19px;color:var(--brand)}.auth-brand h2{margin:0;font-size:14px;font-weight:500;color:var(--mute)}
+@media(max-width:620px){.wallet{padding:12px}.wallet-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.balance-part{padding:10px}.balance-part span{font-size:12px}.balance-part strong{font-size:clamp(14px,4.25vw,19px)}}
   :root { --ink:#17212b; --mute:#5d6b78; --line:#d8dee4; --bg:#f4f6f8; --card:#fff; --brand:#0b5d51; --bad:#b3261e; }
   * { box-sizing:border-box; }
   body { margin:0; font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif; color:var(--ink); background:var(--bg); }
@@ -179,6 +199,225 @@ function editDimensions_(line) {
   return isMetre_(line.unit) ? {qty:1, mtr:line.qty} : {qty:line.qty, mtr:1};
 }
 
+// One ledger implementation for Home, the cash book and the Google Sheets views.
+// All opening balances and movements are summed as integer paise.
+function validBank_(a){return a==='Current'||a==='Savings';}
+function cashAccount_(entry){
+  if(entry.mode==='Cash') return 'Cash';
+  return validBank_(entry.account)?entry.account:'Unassigned';
+}
+function amountOK_(value){
+  return /^-?\d+(?:\.\d{1,2})?$/.test(String(value).trim()) && Number.isSafeInteger(cents_(value));
+}
+function splitSet_(s){return s.openingCurrent!=null && s.openingSavings!=null && s.openingCurrent!=='' && s.openingSavings!=='';}
+function bankDateOK_(v){
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) && isFinite(Date.parse(v)) && new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+}
+function cashLedger_(d){
+  var s=d.settings||{},split=splitSet_(s),start=split?s.bankStart||'':'';
+  var balances={Cash:cents_(s.openingCash||0),Current:split?cents_(s.openingCurrent):0,
+    Savings:split?cents_(s.openingSavings):0,Unassigned:split?0:cents_(s.openingBank||0)};
+  var events=[];
+  function add(row,account,amount,what,method,source,transfer){
+    if(row.status!=='ACTIVE')return;
+    events.push({date:row.date,account:account,amount:amount,what:what,method:method,source:source,id:row.id,
+      transfer:!!transfer,prior:account!=='Cash' && !!start && row.date<start});
+  }
+  (d.payments||[]).forEach(function(p){
+    var incoming=p.type==='RECEIPT';
+    add(p,cashAccount_(p),cents_(p.amount)*(incoming?1:-1),(incoming?'Received from ':'Paid to ')+p.partyName,p.mode,'Payments');
+  });
+  (d.expenses||[]).forEach(function(e){
+    add(e,cashAccount_(e),-cents_(e.amount),'Expense · '+e.category+(e.notes?' — '+e.notes:''),e.mode,'Expenses');
+  });
+  (d.transfers||[]).forEach(function(t){
+    var label=t.notes?' — '+t.notes:'';
+    add(t,t.fromAccount,-cents_(t.amount),'To '+t.toAccount+label,'Transfer','JK_Transfers',true);
+    add(t,t.toAccount,cents_(t.amount),'From '+t.fromAccount+label,'Transfer','JK_Transfers',true);
+  });
+  return {split:split,start:start,initial:balances,events:events.sort(function(a,b){return a.date.localeCompare(b.date);})};
+}
+function balanceSummary_(ledger,asOf){
+  var bal=Object.assign({},ledger.initial),pending=0;
+  ledger.events.forEach(function(x){
+    if(x.prior||x.date>asOf)return;
+    bal[x.account]+=x.amount;
+    if(x.account==='Unassigned') pending++;
+  });
+  bal.Bank=bal.Current+bal.Savings+bal.Unassigned;
+  bal.All=bal.Bank+bal.Cash;
+  bal.pending=pending;
+  return bal;
+}
+function bookPeriod_(ledger,which,from,to){
+  function matches(k){return which==='All'||(which==='Bank'&&k!=='Cash')||k===which;}
+  var open=0, incoming=0, outgoing=0, rows=[];
+  Object.keys(ledger.initial).forEach(function(k){if(matches(k))open+=ledger.initial[k];});
+  ledger.events.forEach(function(x){
+    if(x.prior||x.date>to||!matches(x.account))return;
+    // The combined bank book must not inflate money in/out by internal movements.
+    if(x.transfer&&(which==='Bank'||which==='All'))return;
+    if(x.date<from) open+=x.amount;
+    else {
+      if(x.amount>0)incoming+=x.amount;else outgoing-=x.amount;
+      rows.push(Object.assign({balance:open+incoming-outgoing},x));
+    }
+  });
+  return {opening:open,closing:open+incoming-outgoing,incoming:incoming,outgoing:outgoing,rows:rows};
+}
+
+var bookLabels={Current:'Current account',Savings:'Savings account',Cash:'Cash in hand',Bank:'All bank accounts',Unassigned:'Unassigned bank',All:'Cash and all banks'};
+function rupees(p){return (p<0?'−':'')+'₹'+money(Math.abs(p)/100);}
+function accountField(id,attr,account,visible){
+  return '<label id="'+id+'Wrap"'+(visible?'':' style="display:none"')+'>Bank account<select id="'+id+'" '+attr+'><option value="">Select account</option>'+
+    ['Current','Savings'].map(function(k){return '<option value="'+k+'"'+(k===account?' selected':'')+'>'+bookLabels[k]+'</option>';}).join('')+'</select></label>';
+}
+function bankLabel(x){return x.mode==='Cash'?'Cash':(x.mode||'Bank')+' · '+cashAccount_(x);}
+function moveAccountButton(x,source){
+  if(!isOwner()||x.mode==='Cash'||x.status!=='ACTIVE')return '';
+  return ' <button type="button" class="btn alt sm" data-act="moveAccount" data-id="'+esc(x.id)+'" data-source="'+source+'">'+(x.account?'Change account':'Assign account')+'</button>';
+}
+function bankSummary(){
+  if(!full())return '';
+  var l=cashLedger_(D),b=balanceSummary_(l,today());
+  var anyOld=!l.split && b.Unassigned!==0;
+  var n=['Current','Savings','Cash','Bank'];
+  if(b.pending||anyOld)n.splice(3,0,'Unassigned');
+  return '<section class="card wallet"><div class="wallet-head"><h2>Balances</h2><span>As of '+dmy(today())+'</span></div>'+
+   '<div class="wallet-grid">'+n.map(function(k){return '<button type="button" class="balance-part" data-act="openBook" data-book="'+k+'"><span>'+bookLabels[k]+'</span><strong>'+rupees(b[k])+'</strong></button>';}).join('')+'</div>'+
+   ((!l.split||b.pending||Q.length)?'<p class="bank-note">'+(!l.split?(isOwner()?'Enter opening bank balances in Setup. ':'Opening bank balances have not been split. '):'')+
+   (b.pending?'Unassigned entries count toward the bank total only. '+(isOwner()?'<button class="btn alt sm" data-act="reviewBank">Review '+b.pending+'</button> ':''):'')+
+   (Q.length?'Waiting uploads are excluded.':'')+'</p>':'')+'</section>';
+}
+function bankSetup(s){
+  var split=splitSet_(s);
+  return '</div><div class="bank-setup"><h2>Opening bank balances</h2>'+
+   (!split&&num(s.openingBank)?'<p class="notice">Existing combined opening balance <b>₹'+money(s.openingBank)+'</b>. Your two amounts will replace this figure in the bank book. Leave both blank to keep it.</p>':'')+
+   '<p class="mute">Use the balances at the start of the selected day. Payments on that day count towards the closing balance. Leave the date blank to count all recorded transactions.</p>'+
+   '<div class="grid">'+field('Current account ₹','sCurrent',split?s.openingCurrent:'','number','step="0.01" placeholder="0.00"')+
+   field('Savings account ₹','sSavings',split?s.openingSavings:'','number','step="0.01" placeholder="0.00"')+
+   field('Bank opening date (optional)','sBankStart',s.bankStart||'','date','max="'+today()+'"')+
+   '</div><p id="bankPreview" class="preview-bank">'+(split?'Combined opening balance '+rupees(cents_(s.openingCurrent)+cents_(s.openingSavings)):'Use 0 for an unused account.')+'</p>';
+}
+function bankStatement(){
+  if(!full())return '';
+  var f=books.from||today(),to=books.to||today(),which=books.mode,ledger=cashLedger_(D);
+  var form=booksForm(true);
+  if(f>to)return form+'<p class="bad">Choose a start date on or before the end date.</p>';
+  if(ledger.start&&which!=='Cash'&&to<ledger.start)
+    return form+'<p class="card">Bank balances begin on '+dmy(ledger.start)+'. Earlier entries remain in the Day book.</p>';
+  var clipped=which!=='Cash'&&ledger.start&&f<ledger.start;
+  if(clipped) f=ledger.start;
+  var period=bookPeriod_(ledger,which,f,to);
+  return form+(clipped?'<p class="card">Balances shown from '+dmy(f)+', your bank opening date.</p>':'')+
+   cards([['Opening balance',rupees(period.opening)],['Money in',rupees(period.incoming)],['Money out',rupees(period.outgoing)],['Closing balance',rupees(period.closing)]])+
+   '<div class="card"><h2>'+bookLabels[which]+'</h2><p class="mute">'+dmy(f)+' – '+dmy(to)+'. '+
+   (which==='Bank'||which==='All'?'Internal transfers cancel out across accounts. ':'')+
+   (which==='Unassigned'?'Assign older transactions in Money or Expenses.':'')+'</p>'+
+   pagedTable(['Date','Details','Mode','Account','#In','#Out','#Balance'],period.rows,function(x){
+     return '<tr><td>'+dmy(x.date)+'</td><td>'+esc(x.what)+'</td><td>'+esc(x.method)+'</td><td>'+x.account+'</td><td class="n">'+(x.amount>0?money(x.amount/100):'')+'</td><td class="n">'+(x.amount<0?money(-x.amount/100):'')+'</td><td class="n">'+rupees(x.balance)+'</td></tr>';
+   },'No money moved in this period.')+'</div>';
+}
+function transfersPanel(){
+  if(!isOwner())return '';
+  var list=(D.transfers||[]).slice().reverse();
+  return '<details class="card bank-details"><summary>Transfer between accounts</summary><p class="mute">Record a transfer you already made. This only updates the books.</p>'+
+    '<div class="grid">'+field('Date','tDate',today(),'date')+'<label>Direction<select id="tFrom"><option value="Current">Current → Savings</option><option value="Savings">Savings → Current</option></select></label>'+
+    field('Amount ₹','tAmount','','number','step="0.01" min="0.01"')+field('Note','tNote','')+'</div>'+
+    '<div class="row"><button class="btn" data-act="recordTransfer">Record transfer</button></div>'+
+    (list.length?pagedTable(['Date','Transfer','#Amount','Note',''],list,function(x){
+       var off=x.status==='CANCELLED';
+       return '<tr class="'+(off?'off':'')+'"><td>'+dmy(x.date)+'</td><td>'+esc(x.fromAccount)+' → '+esc(x.toAccount)+'</td><td class="n">'+money(x.amount)+'</td><td>'+esc(x.notes)+'</td><td>'+(off?'Cancelled':'<button class="btn alt sm" data-act="cancelTransfer" data-id="'+esc(x.id)+'">Cancel</button>')+'</td></tr>';
+    }):'')+'</details>';
+}
+function reviewPanel(){
+  if(!isOwner())return '';
+  var pending=cashLedger_(D).events.filter(function(x){return x.account==='Unassigned'&&!x.prior;});
+  if(!pending.length)return '';
+  return '<details id="bankReview" class="card bank-details"><summary>Assign older bank entries ('+pending.length+')</summary>'+
+    pagedTable(['Date','Entry','#Amount',''],pending,function(x){return '<tr><td>'+dmy(x.date)+'</td><td>'+esc(x.what)+'</td><td class="n">'+rupees(x.amount)+'</td><td>'+moveAccountButton({id:x.id,status:'ACTIVE',mode:x.method},x.source)+'</td></tr>';})+'</details>';
+}
+function chooseExistingAccount(button){
+  var source=button.dataset.source,lookup=source==='Payments'?D.payments:D.expenses;
+  var entry=lookup.find(function(x){return x.id===button.dataset.id;});
+  if(!isOwner()||!entry||entry.status!=='ACTIVE'||entry.mode==='Cash')return;
+  var modal=$('#modal');
+  $('#mt').textContent='Choose bank account';
+  $('#mx').textContent=dmy(entry.date)+' · '+(entry.partyName||entry.category)+' · ₹'+money(entry.amount);
+  var box=document.createElement('div');
+  box.innerHTML=accountField('assignAccount','',entry.account,true);
+  $('#mx').appendChild(box);
+  var yes=$('#myes'); yes.textContent='Save account'; yes.className='btn';
+  modal.style.display='flex';
+  yes.onclick=function(){
+    var choice=val('assignAccount');
+    if(!validBank_(choice))return $('#assignAccount').focus();
+    modal.style.display='none';
+    if(choice!==entry.account)call('assignBank',{source:source,id:entry.id,account:choice});
+  };
+  $('#mno').onclick=function(){modal.style.display='none';};
+}
+var sheetNotice='',sheetError=false,sheetRunning=false;
+function sheetSetupCard(){
+  if(!isOwner())return '';
+  var hint=D.tabsInstalled?'Run again to restore the tab order and check all 12 names.':'Match the tabs in your original Google Sheet to this app. Your records stay in the same workbook.';
+  return '<div class="card"><h2>Google Sheets tabs</h2><p id="sheetNote" role="status" class="'+(sheetError?'bad':'mute')+'">'+esc(sheetNotice||hint)+'</p>'+
+    '<button id="setTabs" class="btn'+(D.tabsInstalled?' alt':'')+'" data-act="setupSheetTabs"'+(sheetRunning?' disabled':'')+'>Set up Google Sheets tabs</button></div>';
+}
+function setSheetNote(message,error){
+  sheetNotice=message; sheetError=!!error;
+  var el=$('#sheetNote'),btn=$('#setTabs');
+  if(el){el.className=error?'bad':'mute';el.textContent=message;}
+  if(btn)btn.disabled=sheetRunning;
+}
+function setupSheetTabs(){
+  if(!isOwner()||sheetRunning)return;
+  if(busy)return say('Please wait for the current save to finish.');
+  if(isOffline())return setSheetNote('Connect to the internet, then try again.',true);
+  if(typeof D.tabsInstalled!=='boolean')return setSheetNote('Deploy the new Apps Script version and refresh the app before setting up tabs.',true);
+  ask('Set up 12 Google Sheets tabs?', 'This keeps Parties and Expenses visible, creates or refreshes 10 summary tabs and hides supporting tabs. Existing records stay in the workbook. Save any form changes before continuing.','Set up tabs',function(){
+    if(busy||sheetRunning||!isOwner())return;
+    var activeLogin=token;
+    busy=sheetRunning=true;
+    setSheetNote('Setting up the tabs and checking their order. Keep this screen open.');
+    function issue(e){
+      if(activeLogin!==token)return;
+      busy=sheetRunning=false;
+      var msg=e&&e.message||'Could not verify the tabs.';
+      if(/Unknown request/i.test(msg))msg='Deploy the updated Apps Script version and refresh the app.';
+      setSheetNote(msg+' You can also open the original spreadsheet and choose J.K Billing → Set up app tabs.',true);
+    }
+    gs('configureBillingTabs',[],function(result){
+      if(activeLogin!==token)return;
+      if(!result||result.count!==12||!result.ready)return issue();
+      busy=sheetRunning=false; D.tabsInstalled=true;
+      setSheetNote(result.message);say(result.message);
+      loadAll();
+    },issue);
+  },false);
+}
+function saveBusiness(){
+  var cur=val('sCurrent'),sav=val('sSavings'),start=val('sBankStart'),previous=D.settings;
+  var entered=cur!==''||sav!==''||start||splitSet_(previous);
+  if(entered&&(!amountOK_(cur)||!amountOK_(sav)))return say('Enter both bank balances, using 0 for an unused account.');
+  if(start&&(!bankDateOK_(start)||start>today()))return say('Check the opening date. It cannot be in the future.');
+  var request={company:val('sCompany'),address:val('sAddress'),phone:val('sPhone'),gstin:val('sGstin'),state:val('sState'),salePrefix:val('sPrefix'),challanPrefix:val('sChPrefix'),openingCash:val('sCash'),bankVersion:1,openingCurrent:cur,openingSavings:sav,bankStart:start};
+  var save=function(){call('saveSettings',request);};
+  if(entered && (num(previous.openingBank)||splitSet_(previous)) &&
+    (!splitSet_(previous) || num(previous.openingCurrent)!==num(cur)||num(previous.openingSavings)!==num(sav)||start!==(previous.bankStart||''))){
+    return ask('Update opening balances?', 'The opening bank total will be '+rupees(cents_(cur)+cents_(sav))+'. '+(start?'Only transactions from '+dmy(start)+' onwards will affect bank balances.':'All recorded bank transactions will count.')+' The earlier combined balance will not be added again.', 'Save balances',save,false);
+  }
+  save();
+}
+function recordTransfer(){
+  var date=val('tDate'),amount=val('tAmount'),from=val('tFrom'),to=from==='Current'?'Savings':'Current';
+  if(!amountOK_(amount)||Number(amount)<=0)return say('Enter a positive amount with up to two decimal places.');
+  if(!bankDateOK_(date)||(D.settings.bankStart&&date<D.settings.bankStart))return say('Check the transfer date against the bank opening date.');
+  var payload={bankVersion:1,date:date,amount:amount,fromAccount:from,toAccount:to,notes:val('tNote')};
+  ask('Record transfer?', 'Record ₹'+money(amount)+' from '+from+' to '+to+' on '+dmy(date)+' in your books?', 'Record',function(){call('saveTransfer',payload);},false);
+}
+
+
 var pendingLogin = null;
 var D, tab = 'Home', rep = 'Bill register', justSaved = null, draft = null, edit = null, busy = false, pay = null, logRows = null, outParty = '', outSide = 'R', me = null, token = null, uedit = null;
 var filter = { from:'', to:'', party:'' }, books = { from:'', to:'', mode:'Cash' }, ins = 30;
@@ -237,12 +476,13 @@ function tabsFor() {
 function tokStore() { return HOSTED ? localStorage : sessionStorage; }
 function saveToken() { try { tokStore().setItem('tok', token); } catch (e) { /* ignore */ } }
 function showLogin(msg) {
+  sheetNotice='';sheetError=sheetRunning=false;
   pendingLogin = null;
   Q=[]; justQueued=null; showQ=false; clearTimeout(snapTimer);
   token = null; me = null; busy = false; D = null; tab = 'Home'; draft = null; edit = null; pay = null; uedit = null; justSaved = null; outParty = ''; logRows = null; clearIndexes();
   try { tokStore().removeItem('tok'); } catch (e) { /* ignore */ }
   $('#nav').innerHTML = ''; $('#bnav').innerHTML = ''; $('#more').style.display = 'none'; moreOpen = false; renderQbar();
-  $('#view').innerHTML = '<div class="card" style="max-width:360px;margin:40px auto"><h2>Log in</h2>' + (msg ? '<p class="bad">' + esc(msg) + '</p>' : '') +
+  $('#view').innerHTML = '<div class="card" style="max-width:360px;margin:40px auto"><div class="auth-brand"><img width="54" height="54" src="jk-billing-192.png" alt=""><div><strong>J.K Billing</strong><h2>Log in</h2></div></div>' + (msg ? '<p class="bad">' + esc(msg) + '</p>' : '') +
     field('Your name','lName','') + '<div style="height:10px"></div>' + field('PIN','lPin','','password','inputmode="numeric" autocomplete="current-password"') +
     '<div class="row"><button class="btn" data-act="login">Send email code</button></div></div>';
 }
@@ -285,6 +525,8 @@ function applyResponse(r) {
 }
 function call(action, data, done) {
   if (busy) return say('Still saving, please wait');
+  if((QUEUEABLE[action]||action==='saveSettings'||action==='assignBank'||action==='cancelTransfer')&&D.bankVersion!==1)
+    return say('Open J.K Billing online after deploying the new Apps Script version.');
   var canQueue = QUEUEABLE[action] && !data.id;
   if (canQueue) data.reqId = data.reqId || uuid();
   if (canQueue && (isOffline() || !token || Q.length)) return enqueue(action, data, done);
@@ -556,7 +798,7 @@ var VIEWS = {
     if (full()) stats.push(['Purchases this month','₹' + money(sum('PURCHASE',m))], ['Expenses this month','₹' + money(exp)]);
     stats.push(['To receive','₹' + money(rec)], ['Overdue to receive','₹' + money(od)]);
     if (full()) stats.push(['To pay','₹' + money(pay)]);
-    return cards(stats) +
+    return bankSummary() + cards(stats) +
       '<div class="card"><h2>Low stock</h2>' + table(['Item','#In stock'], low.map(function (i) {
         return '<tr><td>' + esc(i.name) + '</td><td class="n low">' + stockOf(i) + ' ' + esc(i.unit) + '</td></tr>'; }), 'No items are running low.') + '</div>';
   },
@@ -566,19 +808,19 @@ var VIEWS = {
 
   'Money': function () {
     if (!pay) pay = newPay();
-    return '<div class="card"><div class="grid">' +
+    return reviewPanel()+transfersPanel()+'<div class="card"><div class="grid">' +
       '<label>Type<select data-p="type"><option value="RECEIPT"' + (pay.type==='RECEIPT'?' selected':'') + '>Money received</option>' + (full() ? '<option value="PAYMENT"' + (pay.type==='PAYMENT'?' selected':'') + '>Money paid</option>' : '') + '</select></label>' +
       '<label>Party name<select data-p="partyId">' + opts(D.parties, pay.partyId, 'Select party') + '</select></label>' +
       '<label>Date<input type="date" data-p="date" value="' + pay.date + '"></label>' +
       '<label>Amount (₹)<input type="number" min="0" step="0.01" data-p="amount" value="' + esc(pay.amount) + '"></label>' +
-      '<label>Mode' + modeSelect('data-p="mode"', pay.mode) + '</label>' +
+      '<label>Mode' + modeSelect('data-p="mode"', pay.mode) + '</label>' + accountField('pAccount','data-p="account"',pay.account,pay.mode!=='Cash')+
       '<label>Note<input data-p="notes" value="' + esc(pay.notes) + '"></label></div>' +
       '<div id="allocBox">' + allocHtml() + '</div>' +
       '<div class="row"><button class="btn" data-act="savePayment">Save entry</button></div></div>' +
       '<div class="card">' + pagedTable(['Date','Type','Party','Mode','Applied to','#Amount',''], D.payments.slice().reverse(), function (p) {
         var off = p.status==='CANCELLED';
         var ap = (allocByPay()[p.id] || []).map(function (a) { var v = findV(a.voucherId); return v ? v.number : ''; }).filter(Boolean).join(', ');
-        return '<tr class="' + (off?'off':'') + '"><td>' + dmy(p.date) + '</td><td>' + (p.type==='RECEIPT'?'Received':'Paid') + '</td><td>' + esc(p.partyName) + '</td><td>' + esc(p.mode) + '</td><td>' + esc(ap || (p.notes || '')) + '</td><td class="n">' + money(p.amount) + '</td><td>' +
+        return '<tr class="' + (off?'off':'') + '"><td>' + dmy(p.date) + '</td><td>' + (p.type==='RECEIPT'?'Received':'Paid') + '</td><td>' + esc(p.partyName) + '</td><td>' + esc(bankLabel(p))+moveAccountButton(p,'Payments') + '</td><td>' + esc(ap || (p.notes || '')) + '</td><td class="n">' + money(p.amount) + '</td><td>' +
           (!canDel() ? '' : (off ? '' : '<button class="btn alt sm" data-act="cancelPayment" data-id="' + p.id + '">Cancel</button> ') + '<button class="btn alt sm" data-act="deletePayment" data-id="' + p.id + '">Delete</button>') + '</td></tr>'; }) + '</div>';
   },
 
@@ -590,11 +832,11 @@ var VIEWS = {
     return '<div class="card"><div class="grid">' + field('Date','xDate',today(),'date') +
       '<label>Category<input id="xCat" list="cats" placeholder="Rent, Salary..."><datalist id="cats">' + all.filter(function (c, i) { return all.indexOf(c) === i; }).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></label>' +
       field('Amount (₹)','xAmt','','number','min="0" step="0.01"') + '<label>Paid by<select id="xMode">' + MODES.map(function (x) { return '<option>' + x + '</option>'; }).join('') + '</select></label>' +
-      field('Note','xNote','') + '</div><div class="row"><button class="btn" data-act="saveExpense">Save expense</button></div></div>' +
+      accountField('xAccount','','',false)+field('Note','xNote','') + '</div><div class="row"><button class="btn" data-act="saveExpense">Save expense</button></div></div>' +
       '<div class="card"><h2>This month by category</h2>' + table(['Category','#Amount'], cats.map(function (c) { return '<tr><td>' + esc(c) + '</td><td class="n">' + money(by[c]) + '</td></tr>'; }), 'No expenses this month.') + '</div>' +
       '<div class="card"><h2>All expenses</h2>' + pagedTable(['Date','Category','Paid by','Note','#Amount',''], D.expenses.slice().reverse(), function (e) {
         var off = e.status === 'CANCELLED';
-        return '<tr class="' + (off?'off':'') + '"><td>' + dmy(e.date) + '</td><td>' + esc(e.category) + '</td><td>' + esc(e.mode) + '</td><td>' + esc(e.notes) + '</td><td class="n">' + money(e.amount) + '</td><td>' +
+        return '<tr class="' + (off?'off':'') + '"><td>' + dmy(e.date) + '</td><td>' + esc(e.category) + '</td><td>' + esc(bankLabel(e))+moveAccountButton(e,'Expenses') + '</td><td>' + esc(e.notes) + '</td><td class="n">' + money(e.amount) + '</td><td>' +
           (!canDel() ? '' : (off ? '' : '<button class="btn alt sm" data-act="cancelExpense" data-id="' + e.id + '">Cancel</button> ') + '<button class="btn alt sm" data-act="deleteExpense" data-id="' + e.id + '">Delete</button>') + '</td></tr>'; }) + '</div>';
   },
 
@@ -656,9 +898,9 @@ var VIEWS = {
 
   'Setup': function () {
     var s = D.settings;
-    return '<div class="card"><h2>Your business</h2><div class="grid">' + field('Business name','sCompany',s.company||'') + field('Address','sAddress',s.address||'') +
+    return sheetSetupCard()+'<div class="card"><h2>Your business</h2><div class="grid">' + field('Business name','sCompany',s.company||'') + field('Address','sAddress',s.address||'') +
       field('Phone','sPhone',s.phone||'') + field('GSTIN','sGstin',s.gstin||'') + stateSelect('sState', s.state || '') + field('Sale bill prefix','sPrefix',s.salePrefix||'INV-') +
-      field('Challan prefix','sChPrefix',s.challanPrefix||'DC-') + field('Opening cash in hand ₹','sCash',s.openingCash||0,'number','step="0.01"') + field('Opening bank balance ₹','sBank',s.openingBank||0,'number','step="0.01"') +
+      field('Challan prefix','sChPrefix',s.challanPrefix||'DC-') + field('Opening cash in hand ₹','sCash',s.openingCash||0,'number','step="0.01"') + bankSetup(s) +
       '</div><div class="row"><button class="btn" data-act="saveSettings">Save details</button></div></div>' +
       '<div class="card"><h2>Backup</h2><p>A copy of all data is saved to the “Billing App Backups” folder in your Google Drive every night. The last 30 copies are kept.</p>' +
       '<div class="row"><button class="btn" data-act="backup">Back up now</button><button class="btn alt" data-act="excel">Download Excel copy</button></div></div>' + usersCard();
@@ -687,7 +929,7 @@ function usersCard() {
 /* ---------- reports ---------- */
 function booksForm(showMode) {
   return '<div class="card"><div class="grid">' + field('From','bFrom',books.from || today(),'date') + field('To','bTo',books.to || today(),'date') +
-    (showMode ? '<label>Show<select id="bMode">' + ['Cash','Bank','All'].map(function (m) { return '<option value="' + m + '"' + (books.mode === m ? ' selected' : '') + '>' + (m === 'Bank' ? 'Bank / UPI / Cheque' : m === 'All' ? 'Cash and bank together' : 'Cash only') + '</option>'; }).join('') + '</select></label>' : '') +
+    (showMode ? '<label>Show<select id="bMode">' + ['Cash','Current','Savings','Unassigned','Bank','All'].map(function (m) { return '<option value="' + m + '"' + (books.mode === m ? ' selected' : '') + '>' + bookLabels[m] + '</option>'; }).join('') + '</select></label>' : '') +
     '</div><div class="row"><button class="btn" data-act="books">Show</button></div></div>';
 }
 var REPVIEWS = {
@@ -705,28 +947,17 @@ var REPVIEWS = {
   'Day book': function () {
     var f = books.from || today(), t = books.to || today(), rows = [], tot = { SALE:0, PURCHASE:0, RECEIPT:0, PAYMENT:0, EXP:0 };
     D.vouchers.forEach(function (v) { if (v.status !== 'CANCELLED' && inRange(v.date, f, t)) { rows.push({ date:v.date, o:v.type === 'SALE' ? 1 : v.type === 'PURCHASE' ? 2 : 3, type:typeLabel(v), no:v.number, who:v.partyName, amt:v.total }); if (tot[v.type] !== undefined) tot[v.type] += v.total; } });
-    D.payments.forEach(function (m) { if (m.status === 'ACTIVE' && inRange(m.date, f, t)) { rows.push({ date:m.date, o:4, type:m.type === 'RECEIPT' ? 'Money received' : 'Money paid', no:m.mode, who:m.partyName + (m.notes ? ' - ' + m.notes : ''), amt:m.amount }); tot[m.type] += m.amount; } });
-    D.expenses.forEach(function (e) { if (e.status === 'ACTIVE' && inRange(e.date, f, t)) { rows.push({ date:e.date, o:5, type:'Expense', no:e.mode, who:e.category + (e.notes ? ' - ' + e.notes : ''), amt:e.amount }); tot.EXP += e.amount; } });
+    D.payments.forEach(function (m) { if (m.status === 'ACTIVE' && inRange(m.date, f, t)) { rows.push({ date:m.date, o:4, type:m.type === 'RECEIPT' ? 'Money received' : 'Money paid', no:bankLabel(m), who:m.partyName + (m.notes ? ' - ' + m.notes : ''), amt:m.amount }); tot[m.type] += m.amount; } });
+    D.expenses.forEach(function (e) { if (e.status === 'ACTIVE' && inRange(e.date, f, t)) { rows.push({ date:e.date, o:5, type:'Expense', no:bankLabel(e), who:e.category + (e.notes ? ' - ' + e.notes : ''), amt:e.amount }); tot.EXP += e.amount; } });
+    (D.transfers||[]).forEach(function(tfr){
+      if(tfr.status==='ACTIVE' && inRange(tfr.date,f,t)) rows.push({date:tfr.date,o:6,type:'Internal transfer',no:tfr.fromAccount+' → '+tfr.toAccount,who:tfr.notes,amt:tfr.amount});
+    });
     rows.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.o - b.o; });
     return booksForm(false) + cards([['Sales','₹' + money(tot.SALE)], ['Purchases','₹' + money(tot.PURCHASE)], ['Money received','₹' + money(tot.RECEIPT)], ['Money paid','₹' + money(tot.PAYMENT)], ['Expenses','₹' + money(tot.EXP)]]) +
       '<div class="card"><h2>Day book</h2>' + pagedTable(['Date','Type','Number / mode','Details','#Amount'], rows, function (r) {
         return '<tr><td>' + dmy(r.date) + '</td><td>' + r.type + '</td><td>' + esc(r.no) + '</td><td>' + esc(r.who) + '</td><td class="n">' + (r.amt ? money(r.amt) : '') + '</td></tr>'; }, 'Nothing happened in this period.') + '</div>';
   },
-  'Cash book': function () {
-    var f = books.from || today(), t = books.to || today(), g = books.mode, ev = [];
-    var match = function (m) { return g === 'All' || (g === 'Cash' ? m === 'Cash' : m !== 'Cash'); };
-    D.payments.forEach(function (m) { if (m.status === 'ACTIVE' && match(m.mode)) ev.push({ date:m.date, text:(m.type === 'RECEIPT' ? 'Received from ' : 'Paid to ') + m.partyName, mode:m.mode, amt:m.type === 'RECEIPT' ? m.amount : -m.amount }); });
-    D.expenses.forEach(function (e) { if (e.status === 'ACTIVE' && match(e.mode)) ev.push({ date:e.date, text:'Expense: ' + e.category + (e.notes ? ' - ' + e.notes : ''), mode:e.mode, amt:-e.amount }); });
-    var open = g === 'Cash' ? num(D.settings.openingCash) : g === 'Bank' ? num(D.settings.openingBank) : num(D.settings.openingCash) + num(D.settings.openingBank);
-    ev.forEach(function (x) { if (x.date < f) open += x.amt; });
-    var inn = 0, out = 0, bal = open;
-    var rows = ev.filter(function (x) { return inRange(x.date, f, t); }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).map(function (x) {
-      bal += x.amt; if (x.amt > 0) inn += x.amt; else out -= x.amt;
-      return '<tr><td>' + dmy(x.date) + '</td><td>' + esc(x.text) + '</td><td>' + esc(x.mode) + '</td><td class="n">' + (x.amt > 0 ? money(x.amt) : '') + '</td><td class="n">' + (x.amt < 0 ? money(-x.amt) : '') + '</td><td class="n">' + money(bal) + '</td></tr>'; });
-    return booksForm(true) + cards([['Opening balance','₹' + money(open)], ['Money in','₹' + money(inn)], ['Money out','₹' + money(out)], ['Closing balance','₹' + money(bal)]]) +
-      '<div class="card"><h2>' + (g === 'Cash' ? 'Cash book' : g === 'Bank' ? 'Bank book' : 'Cash and bank book') + '</h2><p class="mute">Opening balances are set in Setup. Cash sales appear here when you type “Received now” on the bill.</p>' +
-      pagedTable(['Date','Details','Mode','#In','#Out','#Balance'], rows, function(row) { return row; }, 'No money moved in this period.') + '</div>';
-  },
+  'Cash book': bankStatement,
   'Best & slowest': function () {
     var from = addDays(today(), -ins), vmap = {};
     D.vouchers.forEach(function (v) { if (v.type === 'SALE' && v.status === 'ACTIVE') vmap[v.id] = v; });
@@ -858,7 +1089,7 @@ function voucherView(type) {
     (buyer ? '<label>' + (ch?'Challan':'Bill') + ' number<input value="' + (editing ? esc(draft.number) : 'Given on save') + '" disabled></label>' : '<label>Supplier bill number<input data-f="number" value="' + esc(draft.number) + '"></label>') +
     (ch ? '' : '<label>Due date<input type="date" id="dueIn" data-f="due" value="' + draft.due + '"></label>') +
     '<label>Note<input data-f="notes" value="' + esc(draft.notes) + '"></label>' +
-    (ch || editing ? '' : '<label>' + (sale ? 'Received now ₹' : 'Paid now ₹') + '<input type="number" min="0" step="0.01" data-f="paidNow" value="' + esc(draft.paidNow) + '"></label><label id="modeBox" style="' + (num(draft.paidNow) > 0 ? '' : 'display:none') + '">Mode' + modeSelect('data-f="payMode"', draft.payMode) + '</label>') +
+    (ch || editing ? '' : '<label>' + (sale ? 'Received now ₹' : 'Paid now ₹') + '<input type="number" min="0" step="0.01" data-f="paidNow" value="' + esc(draft.paidNow) + '"></label><label id="modeBox" style="' + (num(draft.paidNow) > 0 ? '' : 'display:none') + '">Mode' + modeSelect('data-f="payMode"', draft.payMode) + '</label>'+accountField('vAccount','data-f="account"',draft.account,num(draft.paidNow)>0&&draft.payMode!=='Cash')) +
     '</div><p id="hint" class="mute" style="margin:8px 0 0">' + partyHint() + '</p>' +
     '<p class="measure-help">Enter metres per unit in <b>Mtr</b>. Use 1 for a flat unit rate.</p><div class="scroll" id="lines"><table><thead><tr><th>Item</th><th>Qty</th><th>Mtr</th><th>' + (ch?'Rate (optional)':'Rate') + '</th>' + (ch?'':'<th>GST %</th>') + '<th class="n">Amount</th><th></th></tr></thead><tbody>' +
     draft.lines.map(function (l, k) {
@@ -1012,7 +1243,7 @@ function downloadCsv() {
 /* ---------- working without internet ----------
    New bills, challans, purchases, payments and expenses are written to the phone first, then uploaded one by one.
    An entry leaves the phone only after the server confirms it, and carries an id so it can never be saved twice. */
-var QUEUEABLE = { saveVoucher:1, savePayment:1, saveExpense:1 };
+var QUEUEABLE = { saveTransfer:1, saveVoucher:1, savePayment:1, saveExpense:1 };
 var Q = [], showQ = false, moreOpen = false, justQueued = null, syncing = false, DBP = null, snapTimer = null;
 function uuid() { return 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6); }
 function idb() {
@@ -1099,6 +1330,7 @@ function syncQueue() {
   if (!it) { renderQbar(); return; }
   syncing = true; busy = true; renderQbar();
   var data = it.data; data.reqId = it.reqId;
+  if(data.bankVersion===1 && D.bankVersion!==1){syncing=false; busy=false;return say('Bank update needed on the server. Your entry is still saved on this phone.');}
   if(it.action==='saveVoucher' && data.measurementVersion===2 && D.measurementVersion!==2){
     syncing=false; busy=false;
     return say('The server needs the Qty × Mtr update. Your bill is still on this device.');
@@ -1151,6 +1383,7 @@ function printPending(reqId, mode) {
 function qLabel(it) {
   var d = it.data, p = partyOf(d.partyId) || {}, nm = p.name || '';
   if (it.action === 'saveVoucher') { var t = provisional(it).v.total; return (d.type === 'SALE' ? 'Sale bill' : d.type === 'CHALLAN' ? 'Challan' : 'Purchase') + ' · ' + nm + (d.type === 'CHALLAN' && !t ? '' : ' · ₹' + money(t)) + ' · ' + dmy(d.date); }
+  if (it.action === 'saveTransfer') return 'Transfer · '+d.fromAccount+' → '+d.toAccount+' · ₹'+money(d.amount)+' · '+dmy(d.date);
   if (it.action === 'savePayment') return (d.type === 'RECEIPT' ? 'Money received' : 'Money paid') + ' · ' + nm + ' · ₹' + money(d.amount) + ' · ' + dmy(d.date);
   return 'Expense · ' + (d.category || '') + ' · ₹' + money(d.amount) + ' · ' + dmy(d.date);
 }
@@ -1205,6 +1438,10 @@ var ACTIONS = {
     var warns = [], party = partyOf(draft.partyId);
     if (D.measurementVersion!==2) return say('Open the updated app online once before saving new bills.');
     if (!party) return say('Select a party.');
+    draft.bankVersion=1;
+    if (!draft.id && draft.type!=='CHALLAN' && num(draft.paidNow)>0 && draft.payMode!=='Cash' && !validBank_(draft.account))
+      return say('Select a bank account for the payment.');
+    if (num(draft.paidNow)<0 || (draft.paidNow!=='' && draft.paidNow!=null && !amountOK_(draft.paidNow)))return say('Check the amount paid now.');
     if (!draft.date) return say('Enter the date.');
     if (draft.type==='PURCHASE' && !String(draft.number).trim()) return say('Enter the supplier bill number.');
     if (draft.type!=='CHALLAN' && (!party.state || !D.settings.state)) return say('Set the business and party states before billing.');
@@ -1212,6 +1449,8 @@ var ACTIONS = {
       var issue=lineIssue_(draft.lines[k],draft.type==='CHALLAN',false);
       if(issue) return say('Line '+(k+1)+'. '+issue);
     }
+    if(!draft.id && draft.type!=='CHALLAN' && num(draft.paidNow)>0 && cents_(draft.paidNow)>cents_(draftTotal()))
+      return say('Payment exceeds the bill total. Record any advance separately in Money.');
     if (draft.id) {
       var saved=findV(draft.id);
       if(saved && (saved.roundOff || saved.cgst!==saved.sgst) && cents_(saved.total)!==cents_(draftTotal()))
@@ -1258,11 +1497,14 @@ var ACTIONS = {
   cancelPayment: function (b) { ask('Cancel this entry?', 'It stays in the list, crossed out, and the party balance is corrected.', 'Yes, cancel', function () { call('cancelPayment', { id:b.dataset.id }); }, true); },
   deletePayment: function (b) { ask('Delete this entry?', 'This removes it for good and cannot be undone. The party balance is corrected.', 'Yes, delete', function () { call('deletePayment', { id:b.dataset.id }); }, true); },
   savePayment: function () {
+    if(!pay.partyId)return say('Select a party.');
+    if(pay.mode!=='Cash'&&!validBank_(pay.account))return say('Select a bank account.');
+    if(!amountOK_(pay.amount)||num(pay.amount)<=0)return say('Check the amount. Use up to two decimal places.');
     var amount = num(pay.amount), list = [], bills = {}, app = 0;
     payBills().forEach(function (b) { bills[b.id] = b.balance; });
     for (var id in pay.alloc) { var x = num(pay.alloc[id]); if (x > 0) { if (bills[id] !== undefined && x > bills[id] + 0.01) return say('You applied more than a bill still owes'); list.push({ voucherId:id, amount:x }); app += x; } }
     if (app > amount + 0.005) return say('The amount applied to bills is more than the payment');
-    call('savePayment', { type:pay.type, partyId:pay.partyId, date:pay.date, amount:amount, mode:pay.mode, notes:pay.notes, allocations:list }, function () { pay = null; });
+    call('savePayment', { type:pay.type, partyId:pay.partyId, date:pay.date, amount:amount, mode:pay.mode, bankVersion:1,account:pay.mode==='Cash'?'':pay.account,notes:pay.notes, allocations:list }, function () { pay = null; });
   },
   more: function () { moreOpen = !moreOpen; $('#more').style.display = moreOpen ? 'grid' : 'none'; },
   showQ: function () { moreOpen = false; showQ = true; render(); window.scrollTo(0,0); },
@@ -1283,12 +1525,25 @@ var ACTIONS = {
   },
   qsave: function () { downloadQueue(); },
   qload: function () { $('#qfile').click(); },
-  saveExpense: function () { call('saveExpense', { date:val('xDate'), category:val('xCat'), amount:val('xAmt'), mode:val('xMode'), notes:val('xNote') }); },
+  saveExpense: function () {
+    if(val('xMode')!=='Cash'&&!validBank_(val('xAccount')))return say('Select a bank account.');
+    if(!amountOK_(val('xAmt'))||num(val('xAmt'))<=0)return say('Check the expense amount. Use up to two decimal places.');
+    if(!val('xCat').trim())return say('Enter a category.');
+    call('saveExpense', { bankVersion:1,account:val('xMode')==='Cash'?'':val('xAccount'),date:val('xDate'), category:val('xCat'), amount:val('xAmt'), mode:val('xMode'), notes:val('xNote') }); },
   cancelExpense: function (b) { ask('Cancel this expense?', 'It stays in the list, crossed out, and is left out of totals.', 'Yes, cancel', function () { call('cancelExpense', { id:b.dataset.id }); }, true); },
   deleteExpense: function (b) { ask('Delete this expense?', 'This removes it for good and cannot be undone.', 'Yes, delete', function () { call('deleteExpense', { id:b.dataset.id }); }, true); },
   saveParty: function () { call('saveParty', { id:edit?edit.id:'', name:val('pName'), type:val('pType'), phone:val('pPhone'), gstin:val('pGstin'), state:val('pState'), address:val('pAddress'), opening:val('pOpening'), creditDays:val('pDays'), creditLimit:val('pLimit') }, function () { edit = null; }); },
   saveItem: function () { call('saveItem', { id:edit?edit.id:'', name:val('iName'), hsn:val('iHsn'), unit:val('iUnit'), gst:val('iGst'), buyRate:full() ? val('iBuy') : 0, sellRate:val('iSell'), openingStock:val('iOpen'), lowStock:val('iLow') }, function () { edit = null; }); },
-  saveSettings: function () { call('saveSettings', { company:val('sCompany'), address:val('sAddress'), phone:val('sPhone'), gstin:val('sGstin'), state:val('sState'), salePrefix:val('sPrefix'), challanPrefix:val('sChPrefix'), openingCash:val('sCash'), openingBank:val('sBank') }); },
+  setupSheetTabs:setupSheetTabs,
+  saveSettings:saveBusiness,
+  moveAccount:chooseExistingAccount,
+  reviewBank:function(){if(!isOwner())return;tab='Money';render();var section=$('#bankReview');if(section){section.open=true;section.scrollIntoView();}},
+  openBook:function(b){
+    if(!full())return; tab='Reports';rep='Cash book';
+    books={mode:b.dataset.book,from:today().slice(0,8)+'01',to:today()}; render();window.scrollTo(0,0);
+  },
+  recordTransfer:recordTransfer,
+  cancelTransfer:function(b){ask('Cancel this transfer?', 'This removes its effect from both balances and keeps the entry in your transfer history.', 'Cancel transfer',function(){call('cancelTransfer',{id:b.dataset.id});},true);},
   edit: function (b) { edit = D[b.dataset.list].find(function (x) { return x.id===b.dataset.id; }); render(); window.scrollTo(0,0); },
   stopEdit: function () { edit = null; render(); },
   print: function (b) { printBill(b.dataset.id, 'a4'); },
@@ -1387,6 +1642,11 @@ document.addEventListener('keydown', function (e) {
 });
 document.addEventListener('input', function (e) {
   var el = e.target;
+  if(el.id==='xMode') $('#xAccountWrap').style.display=el.value==='Cash'?'none':'';
+  if(el.id==='sCurrent'||el.id==='sSavings'){
+    var cur=val('sCurrent'),sav=val('sSavings');
+    $('#bankPreview').textContent=amountOK_(cur)&&amountOK_(sav)?'Combined opening balance '+rupees(cents_(cur)+cents_(sav)):'Enter both amounts. Use 0 for an unused account.';
+  }
   if (el.dataset.pageSearch !== undefined) { var i = Number(el.dataset.pageSearch); if (PAGES[i]) { PAGES[i].query = el.value; PAGES[i].page = 0; updatePage(i); } return; }
   if (el.id==='taxChoice') {
     draft.taxMethod=el.value;
@@ -1397,6 +1657,7 @@ document.addEventListener('input', function (e) {
   if (el.dataset.ins) { ins = Number(el.value); render(); return; }
   if (el.dataset.p) {
     var pf = el.dataset.p; pay[pf] = el.value;
+    if(pf==='mode') $('#pAccountWrap').style.display=pay.mode==='Cash'?'none':'';
     if (pf === 'type' || pf === 'partyId') { pay.alloc = {}; pay.touched = false; }
     if ((pf === 'type' || pf === 'partyId' || pf === 'amount') && !pay.touched) autoAlloc();
     if (pf === 'type' || pf === 'partyId' || (pf === 'amount' && !pay.touched)) { $('#allocBox').innerHTML = allocHtml(); mobilize(); }
@@ -1405,6 +1666,8 @@ document.addEventListener('input', function (e) {
   if (el.dataset.a) { pay.alloc[el.dataset.a] = el.value; pay.touched = true; $('#allocNote').innerHTML = allocNote(); }
   if (el.dataset.f) {
     draft[el.dataset.f] = el.value;
+    if((el.dataset.f==='paidNow'||el.dataset.f==='payMode') && $('#vAccountWrap'))
+      $('#vAccountWrap').style.display=num(draft.paidNow)>0 && draft.payMode!=='Cash'?'':'none';
     if (el.dataset.f === 'due') draft.dueTouched = true;
     if (el.dataset.f === 'paidNow' && $('#modeBox')) $('#modeBox').style.display = num(el.value) > 0 ? '' : 'none';
     if (el.dataset.f === 'partyId' || el.dataset.f === 'date') { setDefaultDue(); $('#hint').innerHTML = partyHint(); $('#totals').innerHTML=totalsText(); }
