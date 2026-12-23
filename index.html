@@ -33,6 +33,24 @@
 .auth-brand img{border-radius:12px;display:block;width:54px;height:54px}
 .auth-brand strong{font-size:19px;color:var(--brand)}.auth-brand h2{margin:0;font-size:14px;font-weight:500;color:var(--mute)}
 @media(max-width:620px){.wallet{padding:12px}.wallet-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.balance-part{padding:10px}.balance-part span{font-size:12px}.balance-part strong{font-size:clamp(14px,4.25vw,19px)}}
+.private-source h2,.private-source h3{margin:0;color:var(--brand);font-size:17px}
+.private-source p,.private-source small{font-size:13px;line-height:1.45;display:block;margin:7px 0 12px}
+.source-card{padding:14px;background:#f4f9f7;border:1px solid #c6ded7;border-radius:10px;margin:14px 0}
+.src-head,.src-end{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.src-head>span{font-size:12px;background:#e0eee9;color:#12564a;border-radius:6px;padding:4px 8px;font-weight:600}
+.src-item{padding-top:11px;margin-top:11px;border-top:1px solid #cadeD9}
+.src-choice{display:flex;gap:10px;align-items:end;margin:9px 0}.src-choice label:first-child{min-width:0;flex:1}
+.src-choice label:nth-child(2){width:110px}.src-choice select{width:100%;min-width:0}
+.src-end{font-size:13px;color:var(--brand)}.src-item small{color:#85611a;margin-bottom:0}
+.lot-balances{padding-top:13px;border-top:1px solid var(--line);margin-top:12px}
+.lot-balances summary{cursor:pointer;color:var(--brand);font-weight:650}
+.source-warn{padding:9px;border-radius:6px;background:#fff5df;color:#704b0c}
+@media(max-width:600px){.src-choice{display:grid;grid-template-columns:1fr auto;gap:6px}.src-choice label:first-child{grid-column:1/-1}.src-choice label:nth-child(2){width:auto}.source-card{padding:11px}.src-choice select{font-size:14px}}
+@media print{.private-source,#privateSources{display:none!important}}
+.lot-history>summary{cursor:pointer;font-weight:650;font-size:16px;color:var(--brand)}
+.lot-history>summary span{font-size:13px;font-weight:500;color:var(--mute);margin-left:10px}
+.lot-history[open]>summary{margin-bottom:12px}
+
   :root { --ink:#17212b; --mute:#5d6b78; --line:#d8dee4; --bg:#f4f6f8; --card:#fff; --brand:#0b5d51; --bad:#b3261e; }
   * { box-sizing:border-box; }
   body { margin:0; font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif; color:var(--ink); background:var(--bg); }
@@ -277,6 +295,279 @@ function moveAccountButton(x,source){
   if(!isOwner()||x.mode==='Cash'||x.status!=='ACTIVE')return '';
   return ' <button type="button" class="btn alt sm" data-act="moveAccount" data-id="'+esc(x.id)+'" data-source="'+source+'">'+(x.account?'Change account':'Assign account')+'</button>';
 }
+// The private source field is stored on the outward voucher, separate from invoice notes.
+// A lot is one purchased item on one supplier bill. Repeated purchase rows are combined.
+var OPEN_LOT_='@open', NO_LOT_='@unknown';
+function lotMap_(){return Object.create(null);}
+function lotAmount_(l){return tidyUnits_(stockMove_(l,l.unit));}
+function lotLines_(db){
+  var rows=lotMap_();
+  db.lines.forEach(function(l){(rows[l.voucherId]||(rows[l.voucherId]=[])).push(l);});
+  return rows;
+}
+function fromSavedLots_(v,lines){
+  var stored=v.stockSources?JSON.parse(v.stockSources):null;
+  if(stored && (!Array.isArray(stored)||stored.length!==lines.length))throw Error('Check the source links for '+v.number+'.');
+  return lines.map(function(l,i){
+    var parts=[];
+    if(stored){
+      var rec=stored[i];
+      if(!rec || rec.item!==l.itemId || rec.metres!==lotAmount_(l) || !Array.isArray(rec.parts))throw Error('Check the stock rows for '+v.number+'.');
+      parts=rec.parts.map(function(p){return {key:p.key,m:p.m};});
+    }
+    return Object.assign({},l,{picks:parts});
+  });
+}
+function lotBook_(db,skip,waiting){
+  var by=lotMap_(), grouped=lotLines_(db), trace=[], charged=lotMap_();
+  function stock(id){
+    if(!by[id])by[id]={id:id,lots:lotMap_(),total:0,unknown:0};
+    return by[id];
+  }
+  function add(id,key,qty,v){
+    var s=stock(id),r=s.lots[key]||(s.lots[key]={key:key,v:v,bought:0,used:0,left:0,earliest:''});
+    r.bought=tidyUnits_(r.bought+qty); r.left=r.bought;
+    s.total=tidyUnits_(s.total+qty);
+  }
+  db.items.forEach(function(i){var s=stock(i.id);s.item=i;if(i.openingStock>0)add(i.id,OPEN_LOT_,Number(i.openingStock),null);else s.total=Number(i.openingStock)||0;});
+  db.vouchers.forEach(function(v){
+    if(v.requestId)charged[v.requestId]=true;
+    if(v.type!=='PURCHASE'||v.status!=='ACTIVE')return;
+    (grouped[v.id]||[]).forEach(function(l){add(l.itemId,v.id,lotAmount_(l),v);});
+  });
+  function outward(v,lines,pending){
+    lines.forEach(function(l,k){
+      var s=stock(l.itemId),qty=lotAmount_(l);
+      s.total=tidyUnits_(s.total-qty);
+      var parts=l.picks&&l.picks.length?l.picks:[{key:NO_LOT_,m:qty}];
+      parts.forEach(function(p){
+        var m=parts.length===1?qty:tidyUnits_(Number(p.m)), a=s.lots[p.key];
+        if(!a)s.unknown=tidyUnits_(s.unknown+m);
+        else {
+          a.used=tidyUnits_(a.used+m);a.left=tidyUnits_(a.bought-a.used);
+          if(!a.earliest||a.earliest>v.date)a.earliest=v.date;
+        }
+        if(!pending)trace.push({doc:v,line:l,index:k,source:a,qty:m});
+      });
+    });
+  }
+  db.vouchers.forEach(function(v){
+    if(v.status==='ACTIVE'&&v.type!=='PURCHASE'&&!(skip&&skip[v.id]))outward(v,fromSavedLots_(v,grouped[v.id]||[]),false);
+  });
+  (waiting||[]).forEach(function(it){
+    var d=it.data;
+    if(it.action==='saveVoucher'&&d.type!=='PURCHASE'&&!charged[it.reqId])outward(d,d.lines,true);
+  });
+  return {by:by,trace:trace,rows:grouped};
+}
+function skipLots_(id,refs){
+  var x=lotMap_();if(id)x[id]=true;(refs||[]).forEach(function(ref){x[ref]=true;});return x;
+}
+// Shared client/server validation. Validate against one book per bill, so repeated lines
+// and split sales cannot spend the same piece twice.
+function allocateLots_(book,lines,date,strict){
+  var taken=lotMap_(),used=lotMap_(),tracked=lotMap_(),out=[];
+  function reject(n,msg){throw Error('Row '+(n+1)+'. '+msg);}
+  lines.forEach(function(l,i){
+    var id=l.itemId,s=book.by[id],need=lotAmount_(l),parts=l.picks||[];
+    if(!s)reject(i,'Select an item.');
+    if(!Array.isArray(parts)||parts.length>300)reject(i,'Check the number of sources.');
+    if(!parts.length) {
+      if(strict&&Object.keys(s.lots).some(function(k){return k!==OPEN_LOT_;}))reject(i,'Choose a supplier bill or select Unassigned.');
+      parts=[{key:NO_LOT_,m:need}];
+    }
+    var qty=0,match=lotMap_(),clean=[];
+    if(!taken[id])taken[id]=lotMap_();
+    parts.forEach(function(p){
+      var key=p&&p.key;
+      if(typeof key!=='string'||!key)reject(i,'Choose a stock source.');
+      if(match[key])reject(i,'Combine entries from the same source.');
+      match[key]=true;
+      var m=parts.length===1?need:tidyUnits_(Number(p.m));
+      if(!isFinite(m)||m<=0)reject(i,'Enter positive metres for each source.');
+      qty=tidyUnits_(qty+m);
+      if(key!==NO_LOT_){
+        var r=s.lots[key];
+        if(!r)reject(i,'The selected purchase is missing or is for another item.');
+        if(r.v&&r.v.date>date)reject(i,'Choose a purchase dated on or before dispatch.');
+        var left=tidyUnits_(r.left-(taken[id][key]||0));
+        if(m>left)reject(i,'Only '+Math.max(0,left)+' m left from that source. Check the split.');
+        taken[id][key]=tidyUnits_((taken[id][key]||0)+m);
+        tracked[id]=true;
+      }
+      clean.push({key:key,m:m});
+    });
+    if(qty!==need)reject(i,'Split metres must add up to '+need+' m.');
+    used[id]=tidyUnits_((used[id]||0)+need);
+    if(tracked[id]&&used[id]>s.total)reject(i,'Total available stock is '+Math.max(0,s.total)+' m. Check previous unassigned sales.');
+    out.push({item:id,metres:need,parts:clean});
+  });
+  var encoded=JSON.stringify(out);
+  if(encoded.length>48000)throw Error('Too many sources for one bill. Split the transaction into smaller bills.');
+  return encoded;
+}
+
+var SUPPLIER_TRACKING_VERSION=1;
+var showSources=false, sourceEdit=null, lotFilters={item:'',supplier:'',customer:''};
+function sourceTitle(src){
+  return !src?'Unassigned':!src.v?'Opening stock':full()?src.v.partyName+' · '+src.v.number:'Lot '+src.key.slice(-8);
+}
+function choiceBook(d){
+  var active=Q.filter(function(it){return it.reqId!==d.pendingId;});
+  var skip=skipLots_(d.id,d.id?[]:d.fromChallan);
+  active.forEach(function(it){if(it.action==='saveVoucher'&&it.data.fromChallan&&!it.error)
+    it.data.fromChallan.forEach(function(cid){skip[cid]=true;});});
+  return lotBook_(D,skip,active);
+}
+function workingLots(){return sourceEdit||draft;}
+function pickList(l){
+  if(!l.picks||!l.picks.length)l.picks=[{key:'',m:''}];
+  return l.picks;
+}
+function chosenMetres(l,p){return l.picks.length===1?lotAmount_(l):tidyUnits_(Number(p.m)||0);}
+function splitMessage(l){
+  var supplied=tidyUnits_(l.picks.reduce(function(n,p){return n+Number(p.m||0);},0));
+  var diff=tidyUnits_(lotAmount_(l)-supplied);
+  return diff>0?diff+' m to assign':diff<0?(-diff)+' m over the total':'All '+supplied+' m assigned';
+}
+function sourcePanel(){
+  var d=workingLots();
+  if(!d||d.type==='PURCHASE'||!d.lines.some(function(l){return l.itemId;}))return '';
+  if(D.lotVersion!==1)return '<p class="bad">Deploy the updated Apps Script version, then refresh data online for supplier tracking.</p>';
+  var book=choiceBook(d);
+  return '<section class="source-card private-source"><div class="src-head"><h3>Stock source</h3><span>Private · excluded from bills</span></div>'+
+    '<p class="mute">Choose the purchase you actually supplied. Use Split for fabric from more than one purchase. The Note field prints on the bill.</p>'+
+    d.lines.map(function(l,k){
+      var s=book.by[l.itemId]; if(!s)return '';
+      var lots=Object.keys(s.lots).map(function(id){return s.lots[id];}).sort(function(a,b){return String(a.v&&a.v.date||'').localeCompare(String(b.v&&b.v.date||''));});
+      var parts=pickList(l);
+      if(parts.length===1&&!parts[0].key&&!lots.some(function(r){return !!r.v;}))parts[0].key=NO_LOT_;
+      return '<div class="src-item"><div class="src-head"><b>'+ (k+1)+'. '+esc((s.item||{}).name||l.itemName)+'</b><b id="srcQty'+k+'">'+lotAmount_(l)+' m</b></div>'+
+        parts.map(function(p,j){
+          var data=' data-row="'+k+'" data-part="'+j+'"', options='',seen=false;
+          lots.forEach(function(r){
+            var selected=r.key===p.key;
+            if(!selected&&(r.left<=0||(r.v&&r.v.date>d.date)))return;
+            if(selected)seen=true;
+            var label=sourceTitle(r)+(r.v?' · '+dmy(r.v.date):'')+' · '+r.left+' m left';
+            options+='<option value="'+esc(r.key)+'"'+(selected?' selected':'')+'>'+esc(label)+'</option>';
+          });
+          if(!seen&&p.key&&p.key!==NO_LOT_)options+='<option selected value="'+esc(p.key)+'">Unavailable · choose again</option>';
+          return '<div class="src-choice"><label>Supplier / purchase bill<select data-pick="key"'+data+'><option value="">Choose source</option>'+options+
+            '<option value="@unknown"'+(p.key===NO_LOT_?' selected':'')+'>Unassigned · link later</option></select></label>'+
+            (parts.length>1?'<label>Metres<input type="number" min="0" step="any" inputmode="decimal" value="'+esc(p.m)+'" data-pick="m"'+data+'></label><button type="button" class="btn alt sm" data-act="removeSource"'+data+' aria-label="Remove source">✕</button>':'')+'</div>';
+        }).join('')+
+        '<div class="src-end"><button type="button" class="btn alt sm" data-act="splitSource" data-row="'+k+'">'+(parts.length===1?'Split metres':'+ Add source')+'</button><span id="srcDiff'+k+'">'+(parts.length>1?splitMessage(l):'')+'</span></div>'+
+        (s.unknown?'<small>'+s.unknown+' m still unassigned on other entries. Each source shows its balance before these deductions.</small>':'')+'</div>';
+    }).join('')+
+    (Q.length?'<small>Waiting dispatches reserve stock here. Upload purchases before selecting them.</small>':'')+'</section>';
+}
+function redrawSources(){
+  var host=$('#privateSources');if(host)host.innerHTML=sourcePanel();
+}
+function sourceInput(el){
+  var d=workingLots(),l=d.lines[+el.dataset.row],p=l.picks[+el.dataset.part];
+  if(el.dataset.pick==='key')p.key=el.value;
+  else p.m=el.value;
+  if(l.picks.length>1)$('#srcDiff'+el.dataset.row).textContent=splitMessage(l);
+}
+function splitSource(b){
+  var l=workingLots().lines[+b.dataset.row],parts=pickList(l);
+  if(parts.length===1){
+    var s=choiceBook(workingLots()).by[l.itemId],r=s.lots[parts[0].key];
+    parts[0].m=r&&r.left>0&&r.left<lotAmount_(l)?r.left:'';
+  }
+  var rest=tidyUnits_(lotAmount_(l)-parts.reduce(function(n,p){return n+Number(p.m||0);},0));
+  parts.push({key:'',m:rest>0&&rest<lotAmount_(l)?rest:''});
+  redrawSources();
+}
+function removeSource(b){
+  var l=workingLots().lines[+b.dataset.row];l.picks.splice(+b.dataset.part,1);redrawSources();
+}
+function checkSourceChoices(d){
+  if(D.lotVersion!==1){say('Deploy the new Apps Script version and reopen the app online.');return false;}
+  if(d.type==='PURCHASE')return true;
+  try{allocateLots_(choiceBook(d),d.lines,d.date,true);return true;}
+  catch(e){say(e.message);return false;}
+}
+function linkDocument(b){
+  showSources=true;var v=findV(b.dataset.id);if(!v||!full()||!canDel()||v.type==='PURCHASE'||v.status!=='ACTIVE')return;
+  var raw=D.lines.filter(function(l){return l.voucherId===v.id;});
+  sourceEdit={id:v.id,type:v.type,partyName:v.partyName,number:v.number,date:v.date,lines:fromSavedLots_(v,raw),revision:D.revision};
+  sourceEdit.lines.forEach(function(l){if(!l.picks.length)l.picks=[{key:NO_LOT_,m:lotAmount_(l)}];});
+  tab='Stock';edit=null;draft=null;render();window.scrollTo(0,0);
+}
+function fixPendingSource(b){
+  if(syncing||busy)return;
+  var it=Q.find(function(it){return it.reqId===b.dataset.req;});
+  if(!it||!it.error||it.action!=='saveVoucher'||it.data.type==='PURCHASE')return;
+  var d=JSON.parse(JSON.stringify(it.data));
+  sourceEdit=Object.assign(d,{pendingId:it.reqId,number:'Waiting to upload',partyName:(partyOf(d.partyId)||{}).name||''});
+  showQ=false;tab='Stock';edit=null;draft=null;render();window.scrollTo(0,0);
+}
+function sourceEditor(){
+  return '<div class="card private-source"><h2>'+esc(sourceEdit.number)+' · '+esc(sourceEdit.partyName)+'</h2><p class="mute">'+dmy(sourceEdit.date)+
+    ' · Only the internal stock link changes. Prices, taxes and the customer copy stay the same.</p>'+
+    '<div id="privateSources">'+sourcePanel()+'</div><div class="row"><button class="btn" data-act="saveSources">'+(sourceEdit.pendingId?'Save and retry':'Save sources')+'</button>'+
+    '<button class="btn alt" data-act="closeSources">Cancel</button></div></div>';
+}
+function saveSources(){
+  var d=sourceEdit;
+  if(!d||busy||syncing||!checkSourceChoices(d))return;
+  if(d.pendingId){
+    var it=Q.find(function(it){return it.reqId===d.pendingId;});
+    if(!it||!it.error)return say('Reopen Waiting entries.');
+    var prev=it.data,err=it.error;
+    it.data=Object.assign({},prev,{lotVersion:1,lines:d.lines});it.error='';it.tries=0;
+    busy=true;
+    return persistQueue().then(function(){busy=false;sourceEdit=null;showQ=true;render();syncQueue();},function(){busy=false;it.data=prev;it.error=err;say('Could not save. Check your device storage.');});
+  }
+  if(d.revision!==D.revision)return say('Data changed. Close this form and reopen the bill in Supplier history.');
+  call('assignSources',{id:d.id,rows:d.lines.map(function(l){return {itemId:l.itemId,metres:lotAmount_(l),picks:l.picks};})},function(){sourceEdit=null;});
+}
+function lotFilter(label,kind,values){
+  var choices=Object.keys(values).map(function(key){return {id:key,name:values[key]};}).sort(function(a,b){return a.name.localeCompare(b.name);});
+  if(lotFilters[kind]&&!values[lotFilters[kind]])lotFilters[kind]='';
+  return '<label>'+label+'<select data-lot-filter="'+kind+'">'+opts(choices,lotFilters[kind],'All')+'</select></label>';
+}
+function sourceHistory(){
+  if(!full()||D.lotVersion!==1)return '';
+  var b=lotBook_(D),items=lotMap_(),suppliers=lotMap_(),customers=lotMap_(),balances=[],unknown=0;
+  suppliers[NO_LOT_]='Unassigned';
+  D.items.forEach(function(it){
+    items[it.id]=it.name;
+    var s=b.by[it.id];
+    Object.keys(s.lots).forEach(function(key){
+      var r=s.lots[key],v=r.v;
+      suppliers[v?v.partyId:OPEN_LOT_]=v?v.partyName:'Opening stock';
+      balances.push({id:it.id,item:it.name,supplier:v?v.partyId:OPEN_LOT_,name:v?v.partyName:'Opening stock',bill:v?v.number:'',date:v?v.date:'',code:v?v.id.slice(-8):'',received:r.bought,used:r.used,left:r.left});
+    });
+  });
+  b.trace.forEach(function(t){customers[t.doc.partyId]=t.doc.partyName;});
+  var controls=lotFilter('Item','item',items)+lotFilter('Supplier','supplier',suppliers)+lotFilter('Customer','customer',customers);
+  var f=lotFilters;
+  var rows=b.trace.slice().reverse().filter(function(t){
+    var supplier=!t.source?NO_LOT_:t.source.v?t.source.v.partyId:OPEN_LOT_;
+    if(f.item&&t.line.itemId!==f.item)return false;
+    if(!t.source)unknown=tidyUnits_(unknown+t.qty);
+    return (!f.supplier||f.supplier===supplier)&&(!f.customer||f.customer===t.doc.partyId);
+  });
+  balances=balances.filter(function(x){return (!f.item||f.item===x.id)&&(!f.supplier||f.supplier===x.supplier);});
+  return '<details id="stockHistory" class="card private-source lot-history"'+(showSources?' open':'')+'><summary>Supplier history <span>View purchases and customers</span></summary>'+
+    '<p class="mute">Trace each sale or open challan back to a purchase. Each split has its own row.</p>'+
+    '<div class="grid">'+controls+'</div><div class="row"><button class="btn" data-act="applySources">Show history</button><button class="btn alt" data-act="clearSources">Reset</button></div>'+
+    (unknown?'<p class="source-warn">'+unknown+' m unassigned for the selected items. Source balances exclude these deductions. Assign earlier sales to reconcile the totals.</p>':'')+
+    pagedTable(['Date','Item','Supplier','Purchase bill','Customer','Sale / challan','#Metres',''],rows,function(t){
+      var v=t.doc,p=t.source&&t.source.v;
+      return '<tr><td>'+dmy(v.date)+'</td><td>'+esc(t.line.itemName)+'</td><td>'+esc(p?p.partyName:t.source?'Opening stock':'Unassigned')+'</td><td>'+esc(p?p.number:'—')+'</td><td>'+esc(v.partyName)+'</td><td>'+esc(typeLabel(v)+' · '+v.number)+'</td><td class="n">'+t.qty+'</td><td>'+
+        (canDel()?'<button class="btn alt sm" data-act="linkDocument" data-id="'+esc(v.id)+'">'+(!t.source?'Assign':'Change')+'</button>':'')+'</td></tr>';
+    },'No dispatches match these filters.')+
+    '<details class="lot-balances"><summary>Stock by supplier</summary><p class="mute">Balances cover all customers. The item and supplier filters apply.</p>'+
+    pagedTable(['Item','Supplier','Purchase bill','Date','Lot code','#Received','#Linked','#Left'],balances,function(x){
+      return '<tr><td>'+esc(x.item)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.bill)+'</td><td>'+(x.date?dmy(x.date):'')+'</td><td>'+esc(x.code)+'</td><td class="n">'+x.received+'</td><td class="n">'+x.used+'</td><td class="n">'+x.left+'</td></tr>';
+    },'No matching purchases or opening stock.')+'</details></details>';
+}
+
 function bankSummary(){
   if(!full())return '';
   var l=cashLedger_(D),b=balanceSummary_(l,today());
@@ -476,6 +767,7 @@ function tabsFor() {
 function tokStore() { return HOSTED ? localStorage : sessionStorage; }
 function saveToken() { try { tokStore().setItem('tok', token); } catch (e) { /* ignore */ } }
 function showLogin(msg) {
+  showSources=false;sourceEdit=null;lotFilters={item:'',customer:'',supplier:''};
   sheetNotice='';sheetError=sheetRunning=false;
   pendingLogin = null;
   Q=[]; justQueued=null; showQ=false; clearTimeout(snapTimer);
@@ -854,8 +1146,9 @@ var VIEWS = {
   },
 
   'Stock': function () {
+    if(sourceEdit)return sourceEditor();
     var i = edit || { unit:'Mtr', gst:18, openingStock:0, lowStock:0, buyRate:'', sellRate:'' };
-    return '<div class="card"><div class="grid">' + field('Item name','iName',i.name||'') + field('HSN code','iHsn',i.hsn||'') + field('Unit','iUnit',i.unit) +
+    return (edit?'':sourceHistory())+'<div class="card"><div class="grid">' + field('Item name','iName',i.name||'') + field('HSN code','iHsn',i.hsn||'') + field('Unit','iUnit',i.unit) +
       field('GST %','iGst',i.gst,'number','min="0"') + (full() ? field('Purchase rate','iBuy',i.buyRate,'number','step="0.01"') : '') + field('Sale rate','iSell',i.sellRate,'number','step="0.01"') +
       field('Opening stock','iOpen',i.openingStock,'number','step="any"') + field('Low stock alert at','iLow',i.lowStock,'number','step="any"') +
       '</div><div class="row"><button class="btn" data-act="saveItem">' + (edit?'Update item':'Add item') + '</button>' + (edit?'<button class="btn alt" data-act="stopEdit">Cancel</button>':'') + '</div></div>' +
@@ -1016,7 +1309,7 @@ function newDraft(type) { return { measurementVersion:2, taxMethod:'perComponent
 function blankLine() { return { itemId:'', qty:1, mtr:'', rate:0, gst:0 }; }
 function editLine(l) {
   var dim=editDimensions_(l);
-  return {itemId:l.itemId,qty:dim.qty,mtr:dim.mtr,rate:l.rate,gst:l.gst,legacyCount:l.pcs||0};
+  return {picks:l.picks||[],itemId:l.itemId,qty:dim.qty,mtr:dim.mtr,rate:l.rate,gst:l.gst,legacyCount:l.pcs||0};
 }
 function taxText(n) {
   var v=Math.round(num(n)*1000)/1000;
@@ -1088,7 +1381,7 @@ function voucherView(type) {
     '<label>Date<input type="date" data-f="date" value="' + draft.date + '"></label>' +
     (buyer ? '<label>' + (ch?'Challan':'Bill') + ' number<input value="' + (editing ? esc(draft.number) : 'Given on save') + '" disabled></label>' : '<label>Supplier bill number<input data-f="number" value="' + esc(draft.number) + '"></label>') +
     (ch ? '' : '<label>Due date<input type="date" id="dueIn" data-f="due" value="' + draft.due + '"></label>') +
-    '<label>Note<input data-f="notes" value="' + esc(draft.notes) + '"></label>' +
+    '<label>Note (printed)<input data-f="notes" value="' + esc(draft.notes) + '"></label>' +
     (ch || editing ? '' : '<label>' + (sale ? 'Received now ₹' : 'Paid now ₹') + '<input type="number" min="0" step="0.01" data-f="paidNow" value="' + esc(draft.paidNow) + '"></label><label id="modeBox" style="' + (num(draft.paidNow) > 0 ? '' : 'display:none') + '">Mode' + modeSelect('data-f="payMode"', draft.payMode) + '</label>'+accountField('vAccount','data-f="account"',draft.account,num(draft.paidNow)>0&&draft.payMode!=='Cash')) +
     '</div><p id="hint" class="mute" style="margin:8px 0 0">' + partyHint() + '</p>' +
     '<p class="measure-help">Enter metres per unit in <b>Mtr</b>. Use 1 for a flat unit rate.</p><div class="scroll" id="lines"><table><thead><tr><th>Item</th><th>Qty</th><th>Mtr</th><th>' + (ch?'Rate (optional)':'Rate') + '</th>' + (ch?'':'<th>GST %</th>') + '<th class="n">Amount</th><th></th></tr></thead><tbody>' +
@@ -1097,6 +1390,7 @@ function voucherView(type) {
         cols.map(function (f) { return '<td><input type="number" min="0" step="any" inputmode="decimal" aria-label="' + ({qty:'Qty',mtr:'Mtr',rate:'Rate',gst:'GST %'})[f] + '" data-l="' + f + '" data-k="' + k + '" value="' + esc(l[f]) + '"></td>'; }).join('') +
         '<td class="n" id="amt' + k + '">' + money(lineAmount_(l)) + '</td><td><button class="btn alt sm" data-act="delLine" data-k="' + k + '" aria-label="Remove row">✕</button></td></tr>';
     }).join('') + '</tbody></table></div>' +
+    (buyer?'<div id="privateSources">'+sourcePanel()+'</div>':'')+
     '<div id="totals">' + totalsText() + '</div>' +
     '<div class="row"><button class="btn alt" data-act="addLine">+ Add item</button><button class="btn" data-act="saveVoucher">' + (editing ? 'Save changes' : 'Save ' + noun) + '</button></div></div>' +
     '<div class="card"><h2>Recent</h2>' + billTable(D.vouchers.filter(function (v) { return v.type===type; }).slice(-25)) + '</div>';
@@ -1118,6 +1412,7 @@ function billTable(list) {
     var off = v.status==='CANCELLED', ps = payStatus(v);
     return '<tr class="' + (off?'off':'') + '"><td>' + dmy(v.date) + '</td><td>' + esc(v.number) + '</td><td>' + typeLabel(v) + '</td><td>' + esc(v.partyName) + '</td><td class="n">' + (v.type==='CHALLAN' && !v.total ? '' : money(v.total)) + '</td><td class="' + (ps === 'Paid' ? '' : ps ? 'bad' : '') + '">' + ps + '</td><td>' +
       '<button class="btn alt sm" data-act="print" data-id="' + v.id + '">Print A4</button> <button class="btn alt sm" data-act="receipt" data-id="' + v.id + '">Receipt</button> <button class="btn alt sm" data-act="share" data-id="' + v.id + '">WhatsApp PDF</button>' +
+      (full() && canDel() && D.lotVersion===1 && v.type!=='PURCHASE' && v.status==='ACTIVE' ? ' <button class="btn alt sm private-source" data-act="linkDocument" data-id="' + esc(v.id) + '">Stock source</button>' : '') +
       (canDel() && v.status==='ACTIVE' ? ' <button class="btn alt sm" data-act="editVoucher" data-id="' + v.id + '">Edit</button>' : '') +
       (v.type==='CHALLAN' && v.status==='ACTIVE' ? ' <button class="btn sm" data-act="makeBill" data-id="' + v.id + '">Make bill</button>' : '') +
       (canDel() && v.status==='ACTIVE' ? ' <button class="btn alt sm" data-act="cancelVoucher" data-id="' + v.id + '">Cancel</button>' : '') +
@@ -1154,8 +1449,12 @@ function openPrint(title, body, css) {
 }
 function billHtml(id, mode) {
   var v = D.vouchers.find(function (x) { return x.id===id; }), s = D.settings;
+  v=Object.assign({},v);
+  delete v.stockSources;
   var p = D.parties.find(function (x) { return x.id===v.partyId; }) || {};
-  var ls = D.lines.filter(function (l) { return l.voucherId===id; });
+  var ls = D.lines.filter(function (l) { return l.voucherId===id; }).map(function(l){
+    return {itemName:l.itemName,hsn:l.hsn,unit:l.unit,pcs:l.pcs,qty:l.qty,mtr:l.mtr,rate:l.rate,gst:l.gst,amount:l.amount};
+  });
   var small = mode === 'small', sale = v.type === 'SALE', ch = v.type === 'CHALLAN';
   var showRate = !ch || v.total > 0;
   var measures=displayMeasures(ls), qtyTotal=measures.qty, mtrTotal=measures.metres;
@@ -1330,6 +1629,9 @@ function syncQueue() {
   if (!it) { renderQbar(); return; }
   syncing = true; busy = true; renderQbar();
   var data = it.data; data.reqId = it.reqId;
+  if(it.action==='saveVoucher'&&data.lotVersion===1&&D.lotVersion!==1){
+    syncing=false;busy=false;return say('Deploy the stock tracking update. This entry is still on your phone.');
+  }
   if(data.bankVersion===1 && D.bankVersion!==1){syncing=false; busy=false;return say('Bank update needed on the server. Your entry is still saved on this phone.');}
   if(it.action==='saveVoucher' && data.measurementVersion===2 && D.measurementVersion!==2){
     syncing=false; busy=false;
@@ -1393,6 +1695,7 @@ function queueCard() {
       return '<div style="padding:8px 0;border-top:1px solid var(--line)"><b>' + esc(qLabel(it)) + '</b><br>' +
         (it.error ? '<span class="bad">Needs attention: ' + esc(it.error) + '</span>' : '<span class="mute">Saved on this phone. Not in Google Sheets yet.</span>') +
         '<div class="row">' + (it.action === 'saveVoucher' ? '<button class="btn alt sm" data-act="qprint" data-req="' + it.reqId + '">Print provisional</button><button class="btn alt sm" data-act="qreceipt" data-req="' + it.reqId + '">Receipt</button>' : '') +
+        (it.error&&it.action==='saveVoucher'&&it.data.type!=='PURCHASE'&&it.data.lotVersion===1?'<button class="btn alt sm" data-act="fixPendingSource" data-req="'+esc(it.reqId)+'">Change stock source</button>':'')+
         (it.error ? '<button class="btn sm" data-act="qretry" data-req="' + it.reqId + '">Retry</button>' : '') +
         '<button class="btn alt sm" data-act="qdiscard" data-req="' + it.reqId + '">Discard</button></div></div>'; }).join('') : '<p class="mute">Nothing is waiting. Everything is in Google Sheets.</p>') +
     '<div class="row"><button class="btn" data-act="syncNow">Upload now</button><button class="btn alt" data-act="qsave">Save a copy to this phone</button><button class="btn alt" data-act="qload">Load a saved copy</button><button class="btn alt" data-act="hideQ">Close</button></div>' +
@@ -1432,6 +1735,10 @@ function closeMore() { moreOpen = false; $('#more').style.display = 'none'; }
 /* ---------- events ---------- */
 function findV(id) { return indexes().voucher[id]; }
 var ACTIONS = {
+  applySources:function(){showSources=true;['item','supplier','customer'].forEach(function(k){lotFilters[k]=$('[data-lot-filter="'+k+'"]').value;});render();},
+  clearSources:function(){showSources=true;lotFilters={item:'',supplier:'',customer:''};render();},
+  splitSource:splitSource,removeSource:removeSource,linkDocument:linkDocument,fixPendingSource:fixPendingSource,
+  saveSources:saveSources,closeSources:function(){sourceEdit=null;render();},
   addLine: function () { draft.lines.push(blankLine()); render(); },
   delLine: function (b) { draft.lines.splice(+b.dataset.k,1); if (!draft.lines.length) draft.lines.push(blankLine()); render(); },
   saveVoucher: function () {
@@ -1449,6 +1756,8 @@ var ACTIONS = {
       var issue=lineIssue_(draft.lines[k],draft.type==='CHALLAN',false);
       if(issue) return say('Line '+(k+1)+'. '+issue);
     }
+    draft.lotVersion=1;
+    if(!checkSourceChoices(draft))return;
     if(!draft.id && draft.type!=='CHALLAN' && num(draft.paidNow)>0 && cents_(draft.paidNow)>cents_(draftTotal()))
       return say('Payment exceeds the bill total. Record any advance separately in Money.');
     if (draft.id) {
@@ -1475,7 +1784,7 @@ var ACTIONS = {
   editVoucher: function (b) {
     var v = findV(b.dataset.id);
     draft = { measurementVersion:2, taxMethod:v.taxMethod||'perComponent', id:v.id, type:v.type, date:v.date, partyId:v.partyId, number:v.number, notes:v.notes || '', due:v.due || '', dueTouched:true, paidNow:'', payMode:'Cash',
-      lines:D.lines.filter(function (l) { return l.voucherId === v.id; }).map(editLine) };
+      lines:fromSavedLots_(v,D.lines.filter(function (l) { return l.voucherId === v.id; })).map(editLine) };
     if (!draft.lines.length) draft.lines.push(blankLine());
     tab = v.type === 'SALE' ? 'Sale Bill' : v.type === 'PURCHASE' ? 'Purchase' : 'Challan'; justSaved = null; render(); window.scrollTo(0,0);
   },
@@ -1485,7 +1794,7 @@ var ACTIONS = {
     draft = newDraft('SALE');
     draft.partyId = c.partyId; draft.notes = 'Against challan ' + c.number; draft.fromChallan = [c.id];
     draft.due = addDays(draft.date, p ? p.creditDays || 0 : 0);
-    draft.lines = D.lines.filter(function (l) { return l.voucherId === c.id; }).map(function (l) {
+    draft.lines = fromSavedLots_(c,D.lines.filter(function (l) { return l.voucherId === c.id; })).map(function (l) {
       var it = D.items.find(function (i) { return i.id === l.itemId; }) || {};
       var entry=editLine(l); entry.rate=l.rate || it.sellRate || 0; entry.gst=it.gst || 0; return entry; });
     tab = 'Sale Bill'; justSaved = null; render(); window.scrollTo(0,0);
@@ -1631,10 +1940,11 @@ document.addEventListener('click', function (e) {
   var b = e.target.closest('button'); if (!b) return;
   if (b.dataset.page !== undefined) { var i = Number(b.dataset.page); if (PAGES[i]) { PAGES[i].page += Number(b.dataset.step); updatePage(i); } return; }
   if (moreOpen && !b.closest('#more') && b.dataset.act !== 'more') closeMore();
-  if (b.dataset.tab) { moreOpen = false; tab = b.dataset.tab; edit = null; draft = null; justSaved = null; justQueued = null; outParty = ''; render(); if (tab === 'Reports' && rep === 'Activity log') loadLog(); }
+  if (b.dataset.tab) { showSources=false;sourceEdit=null; moreOpen = false; tab = b.dataset.tab; edit = null; draft = null; justSaved = null; justQueued = null; outParty = ''; render(); if (tab === 'Reports' && rep === 'Activity log') loadLog(); }
   else if (b.dataset.rep) { rep = b.dataset.rep; render(); if (rep === 'Activity log') loadLog(); }
   else if (ACTIONS[b.dataset.act]) ACTIONS[b.dataset.act](b);
 });
+document.addEventListener('toggle',function(e){if(e.target.id==='stockHistory')showSources=e.target.open;},true);
 document.addEventListener('keydown', function (e) {
   if (e.key === 'Escape') $('#modal').style.display = 'none';
   if (e.key === 'Enter' && e.target.id === 'lPin') ACTIONS.login();
@@ -1642,6 +1952,7 @@ document.addEventListener('keydown', function (e) {
 });
 document.addEventListener('input', function (e) {
   var el = e.target;
+  if(el.dataset.pick){sourceInput(el);return;}
   if(el.id==='xMode') $('#xAccountWrap').style.display=el.value==='Cash'?'none':'';
   if(el.id==='sCurrent'||el.id==='sSavings'){
     var cur=val('sCurrent'),sav=val('sSavings');
@@ -1666,6 +1977,7 @@ document.addEventListener('input', function (e) {
   if (el.dataset.a) { pay.alloc[el.dataset.a] = el.value; pay.touched = true; $('#allocNote').innerHTML = allocNote(); }
   if (el.dataset.f) {
     draft[el.dataset.f] = el.value;
+    if(el.dataset.f==='date')redrawSources();
     if((el.dataset.f==='paidNow'||el.dataset.f==='payMode') && $('#vAccountWrap'))
       $('#vAccountWrap').style.display=num(draft.paidNow)>0 && draft.payMode!=='Cash'?'':'none';
     if (el.dataset.f === 'due') draft.dueTouched = true;
@@ -1676,12 +1988,16 @@ document.addEventListener('input', function (e) {
     var l = draft.lines[+el.dataset.k], f = el.dataset.l;
     if (f === 'itemId') {
       if (l.itemId === el.value) return;
-      l.itemId = el.value;
+      l.itemId = el.value; l.picks=[];
       var it = D.items.find(function (i) { return i.id===el.value; });
       if (it) { l.rate = draft.type==='PURCHASE' ? it.buyRate : it.sellRate; l.gst = it.gst; }
       render();
     } else {
       l[f] = el.value;
+      if((f==='qty'||f==='mtr')&&l.itemId&&draft.type!=='PURCHASE'){
+        var qtyEl=$('#srcQty'+el.dataset.k);if(qtyEl)qtyEl.textContent=lotAmount_(l)+' m';
+        if(l.picks&&l.picks.length>1)$('#srcDiff'+el.dataset.k).textContent=splitMessage(l);
+      }
       $('#amt' + el.dataset.k).textContent = money(lineAmount_(l));
       $('#totals').innerHTML = totalsText();
     }
