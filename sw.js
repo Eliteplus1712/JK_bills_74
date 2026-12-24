@@ -1,7 +1,7 @@
 // J.K Billing. Only cache this installation's static app files, never API calls.
 var ROOT=new URL('./', self.registration.scope);
 var PREFIX='jk-billing:'+ROOT.pathname+':';
-var CACHE=PREFIX+'supplier-stock-1';
+var CACHE=PREFIX+'gst-profit-2';
 var ENTRY=new URL('index.html',ROOT).href;
 var FILES=['index.html','manifest.webmanifest','jk-billing-192.png','jk-billing-512.png','jk-billing-180.png'].map(function(name){return new URL(name,ROOT).href;});
 function usable(r,url) {
@@ -11,7 +11,7 @@ self.addEventListener('install',function(e){
   e.waitUntil((async function(){
     var c=await caches.open(CACHE);
     var res=await fetch(ENTRY,{cache:'reload'});
-    if(!usable(res,ENTRY) || !(await res.clone().text()).includes('SUPPLIER_TRACKING_VERSION=1')) throw new Error('Waiting for the updated index.html');
+    if(!usable(res,ENTRY) || !(await res.clone().text()).includes('GST_PROFIT_VERSION=2')) throw new Error('Waiting for the updated index.html');
     await c.put(ENTRY,res);
     await Promise.all(FILES.slice(1).map(async function(url){
       try{var r=await fetch(url,{cache:'reload'}); if(usable(r,url)) await c.put(url,r);} catch(ignore){}
@@ -37,7 +37,7 @@ self.addEventListener('fetch',function(e){
     try {
       r=await fetch(e.request,{cache:'no-store'});
       if(usable(r,key)){
-        if(key!==ENTRY || (await r.clone().text()).includes('SUPPLIER_TRACKING_VERSION=1')){
+        if(key!==ENTRY || (await r.clone().text()).includes('GST_PROFIT_VERSION=2')){
           try{await c.put(key,r.clone());}catch(ignore){}
           return r;
         }

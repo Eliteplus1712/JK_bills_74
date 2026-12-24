@@ -51,6 +51,51 @@
 .lot-history>summary span{font-size:13px;font-weight:500;color:var(--mute);margin-left:10px}
 .lot-history[open]>summary{margin-bottom:12px}
 
+.pick-box{background:#fff;border:1px solid #b9d4cd;border-radius:10px;padding:14px;margin:12px 0 14px}
+.pick-controls,.pick-row,.src-find{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.pick-controls{margin-top:12px}.pick-controls input{min-width:140px;flex:1}
+.pick-row{border-top:1px solid #e3ede9;padding:11px 0;font-size:14px;line-height:1.5}
+.pick-row:last-child{padding-bottom:0}.pick-row>div{min-width:0;overflow-wrap:anywhere}
+.pick-name{font-weight:600}.pick-reason,.src-notice{color:#805311}
+.src-notice{padding:9px 11px;border-radius:6px;background:#fff4dc;font-size:13px;line-height:1.45}
+.src-find{margin:9px 0 0;color:var(--mute);font-size:13px;justify-content:flex-start}
+#purchaseFeedback{color:var(--brand);margin:8px 0;font-size:13px}
+#purchaseResults{max-height:370px;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}
+#lines .pick-link{display:block;margin-top:4px;color:#07594e;font-size:13px;cursor:pointer;background:transparent;border:0;padding:3px 0;text-decoration:underline;text-underline-offset:2px}
+@media(max-width:700px){#lines .pick-link{margin-left:auto}.pick-row{align-items:flex-start}.pick-row .btn{padding:7px 12px}.pick-controls .btn{line-height:1.6}}
+@media print{#findHost,.private-source{display:none!important}}
+
+.pr-report{font-variant-numeric:tabular-nums}
+.pr-report .card{margin-bottom:12px}.pr-report h2{font-size:17px;line-height:1.3;margin:0 0 10px}
+.pr-report h3{font-size:14px;margin:14px 0 6px}
+.pr-report p{font-size:13px;line-height:1.5;color:var(--mute);margin:10px 0 6px}
+.pr-top,.pr-presets,.pr-dates,.pr-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pr-top,.pr-line{justify-content:space-between}.pr-controls h2{margin:0}
+.pr-dates{align-items:end;margin-top:12px}.pr-dates label{flex:1 1 140px;min-width:0;max-width:236px}
+.pr-dates input{min-width:0}.pr-caption{font-size:13px;color:var(--mute);margin:14px 1px 10px}
+.pr-metrics,.pr-credit,.pr-columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.pr-columns{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.pr-metrics{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px}
+.pr-metric{padding:16px;border-radius:11px;border:1px solid #c5ded6;color:#124d44;background:#eef8f3;min-width:0}
+.pr-metric>span{font-size:14px;font-weight:600}
+.pr-metric strong{display:block;font-size:clamp(21px,2.65vw,32px);line-height:1.14;letter-spacing:-.025em;margin:9px 0 6px;overflow-wrap:anywhere}
+.pr-metric small{font-size:12px;line-height:1.4}
+.pr-gross{background:#08584e;color:#fff;border-color:#08584e}
+.pr-gst{background:#fffaee;border-color:#e4d6b3;color:#744a12}
+.pr-loss{background:#fff2ed;color:#9c3427;border-color:#e9c7bb}
+.pr-line{padding:9px 0;font-size:14px;border-bottom:1px solid #e7eeeb}
+.pr-line b{margin-left:auto;text-align:right;overflow-wrap:anywhere}
+.pr-em{font-weight:650;color:var(--brand);background:#f2f8f5;padding:10px 8px}
+.pr-details summary{font-size:15px;font-weight:650;color:var(--brand);cursor:pointer}
+.pr-details[open]>summary{margin-bottom:10px}
+.pr-credit{gap:8px}.pr-credit label{min-width:0}.pr-credit input{font-variant-numeric:tabular-nums;min-width:0}
+.pr-columns details{margin-top:14px}.pr-note{max-width:340px;white-space:normal;overflow-wrap:anywhere}
+.pr-note b{display:block;font-size:12px;color:#8b5718}
+.pr-report p.pr-warn{padding:10px 12px;border-radius:8px;background:#fff4d8;color:#6a4612;margin:8px 0}
+@media(max-width:840px){.pr-columns{grid-template-columns:minmax(0,1fr);gap:0}.pr-metric{padding:12px}.pr-presets{gap:6px}}
+@media(max-width:700px){.pr-metrics{gap:8px}.pr-metric strong{font-size:clamp(17px,4.9vw,24px)}.pr-credit input{padding:9px 6px}.pr-note{max-width:none}.pr-dates label{flex-basis:42%;max-width:none}.pr-dates button{flex:1 1 37%}.pr-metric small{display:block}.pr-controls .btn.sm{padding:7px 9px}.pr-report .pr-details td.pr-note{display:block;text-align:left}.pr-note::before{display:block}.pr-caption{margin:12px 0 8px}}
+@media(max-width:355px){.pr-credit{grid-template-columns:1fr}.pr-metrics{grid-template-columns:1fr}}
+
   :root { --ink:#17212b; --mute:#5d6b78; --line:#d8dee4; --bg:#f4f6f8; --card:#fff; --brand:#0b5d51; --bad:#b3261e; }
   * { box-sizing:border-box; }
   body { margin:0; font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif; color:var(--ink); background:var(--bg); }
@@ -430,6 +475,154 @@ function splitMessage(l){
   var diff=tidyUnits_(lotAmount_(l)-supplied);
   return diff>0?diff+' m to assign':diff<0?(-diff)+' m over the total':'All '+supplied+' m assigned';
 }
+// Choose a source from the purchase lines themselves. Reuse the recorded item ID and
+// server-side stock checks. Never infer a material from a supplier's name or bill total.
+var PURCHASE_PICKER_VERSION=2, purchaseSearch=null, purchaseRefreshBusy=false;
+function sourceProblem(r,d,stock){
+  if(!r)return 'No matching purchase line';
+  if(r.v&&r.v.status!=='ACTIVE')return 'Cancelled';
+  if(r.v&&r.v.date>d.date)return 'After dispatch date';
+  if(!(r.bought>0))return 'No received metres';
+  if(r.left<=0)return 'Fully allocated or reserved';
+  if(stock&&stock.total<=0)return 'No overall stock left';
+  return '';
+}
+function sourceBanner(s,d,lots,k){
+  var usable=lots.filter(function(r){return !sourceProblem(r,d,s);});
+  var waiting=Q.some(function(it){return it.action==='saveVoucher'&&it.data.type==='PURCHASE'&&(it.data.lines||[]).some(function(x){return x.itemId===s.id;});});
+  var msg='';
+  if(!usable.length){
+    if(waiting)msg='This item has a purchase waiting to upload. Sync the purchase first.';
+    else if(!lots.length)msg='No purchase line matches this item. Find the bill below to check the item recorded on it.';
+    else if(s.total<=0)msg='No overall stock is available. Check the previous sales and open challans for this item.';
+    else msg='No source is available for this date. Check the reasons in the list.';
+  }
+  var button=!sourceEdit?'<button type="button" class="btn alt sm" data-act="findPurchase" data-k="'+k+'">Find purchase</button>':'';
+  return (msg?'<div class="src-notice">'+esc(msg)+'</div>':'')+
+    '<div class="src-find">'+button+(s.unknown?'<span>'+s.total+' m in stock after unassigned entries</span>':'')+'</div>';
+}
+function purchaseRows(d,book){
+  var rows=[];
+  D.vouchers.slice().reverse().forEach(function(v){
+    if(v.type!=='PURCHASE')return;
+    var seen=lotMap_(),ls=book.rows[v.id]||[];
+    if(!ls.length)rows.push({v:v,name:'No item rows loaded',why:'Refresh purchases. If still missing, check this bill in Purchase.'});
+    ls.forEach(function(l){
+      if(seen[l.itemId])return;seen[l.itemId]=true;
+      var s=book.by[l.itemId],r=s&&s.lots[v.id],item=s&&s.item;
+      var why=v.status!=='ACTIVE'?'Cancelled':!item?'Item missing from Stock. Check the original purchase.':sourceProblem(r,d,s);
+      var nm=item?item.name:l.itemName;
+      rows.push({v:v,id:l.itemId,name:nm,original:l.itemName,why:why,r:r,total:s?s.total:0});
+    });
+  });
+  return rows;
+}
+function finderRows(){
+  var q=purchaseSearch,d=draft;
+  if(!q||!d||q.d!==d||!d.lines[q.k])return '';
+  var line=d.lines[q.k],term=q.text.toLowerCase().trim().split(/\s+/);
+  var set=purchaseRows(d,choiceBook(d)).filter(function(x){
+    var text=[sourceTitle(x),x.name,x.original,dmy(x.v.date)].join(' ').replace(/#/g,'').toLowerCase();
+    return term.every(function(t){return text.indexOf(t.replace(/#/g,''))>=0;});
+  });
+  function rank(x){return (x.why?2:0)+(x.id===line.itemId?0:1);}
+  set.sort(function(a,b){return rank(a)-rank(b)||b.v.date.localeCompare(a.v.date);});
+  var visible=set.slice(0,q.limit);
+  return (visible.length?visible.map(function(x){
+    var match=x.id===line.itemId,change=line.itemId&&!match;
+    var numbers=x.r?'Received '+x.r.bought+' m · '+x.r.left+' m left on this purchase':'';
+    var label=change?'Switch item':match?'Use this source':'Use item';
+    var locked=change&&(d.id||d.fromChallan);
+    var why=x.why||(locked?'Different item on a saved document':'');
+    var orig=x.original&&x.original!==x.name?' · Recorded as '+esc(x.original):'';
+    return '<div class="pick-row"><div><strong>'+esc(sourceTitle(x))+'</strong> · '+esc(dmy(x.v.date))+
+      '<div class="pick-name">'+esc(x.name)+orig+'</div><div class="mute">'+esc(numbers)+'</div>'+
+      (why?'<div class="pick-reason">'+esc(why)+'</div>':change?'<div class="pick-reason">Different stock item</div>':'')+
+      '</div>'+(why?'':'<button type="button" class="btn sm" data-act="usePurchase" data-bill="'+esc(x.v.id)+'" data-item="'+esc(x.id)+'">'+label+'</button>')+'</div>';
+  }).join(''):'<p class="mute">No purchases found. Check the search or refresh purchases.</p>')+
+    (visible.length<set.length?'<button class="btn alt sm" data-act="showMorePurchases">Show more purchases</button>':'');
+}
+function finderBox(){
+  var q=purchaseSearch;
+  if(!q||q.d!==draft||!draft.lines[q.k]||sourceEdit)return '';
+  return '<section class="private-source pick-box" id="findBox"><div class="src-head"><h3>Find purchase · Row '+(q.k+1)+'</h3>'+
+    '<button class="btn alt sm" data-act="closeFinder" type="button">Close</button></div>'+
+    '<div class="pick-controls"><input id="purchaseTerm" type="search" aria-label="Search purchases" placeholder="Supplier, bill number or item" value="'+esc(q.text)+'">'+
+    '<button class="btn alt sm" type="button" data-act="refreshPurchases"'+(purchaseRefreshBusy?' disabled':'')+'>Refresh purchases</button></div>'+
+    '<div id="purchaseFeedback" role="status">'+esc(q.msg||'')+'</div><div id="purchaseResults">'+finderRows()+'</div></section>';
+}
+function redrawFinder(){
+  var panel=$('#findHost');
+  if(panel)panel.innerHTML=finderBox();
+}
+function openFinder(b){
+  if(!draft||draft.type==='PURCHASE'||sourceEdit||D.lotVersion!==1)return;
+  var k=Number(b.dataset.k||0);
+  if(!draft.lines[k])return;
+  purchaseSearch={d:draft,k:k,text:'',limit:12,msg:''};
+  redrawFinder();
+  var panel=$('#findBox');if(panel&&panel.scrollIntoView)panel.scrollIntoView({block:'nearest'});
+}
+function filterPurchases(el){
+  if(!purchaseSearch)return;
+  purchaseSearch.text=el.value;purchaseSearch.limit=12;
+  var panel=$('#purchaseResults');if(panel)panel.innerHTML=finderRows();
+}
+function usePurchase(b){
+  var q=purchaseSearch,d=draft,which=b.dataset.item,bill=b.dataset.bill;
+  if(!q||q.d!==d||!d.lines[q.k]||sourceEdit||purchaseRefreshBusy||busy)return;
+  var l=d.lines[q.k],change=!!l.itemId&&l.itemId!==which;
+  if(change&&(d.id||d.fromChallan))return say('The original item must match on this document.');
+  function apply(){
+    if(d!==draft||q!==purchaseSearch||d.lines[q.k]!==l||busy)return;
+    var stock=choiceBook(d).by[which],r=stock&&stock.lots[bill],item=stock&&stock.item;
+    if(!item||!r||!r.v||sourceProblem(r,d,stock)){redrawFinder();return say('This purchase is unavailable. Check its date and balance.');}
+    if(!l.itemId||change){
+      l.itemId=item.id;l.rate=item.sellRate||0;l.gst=item.gst||0;l.legacyCount=0;
+    }
+    l.picks=[{key:bill,m:''}];
+    purchaseSearch=null;render();
+    say(lotAmount_(l)>r.left?'Source selected. Use Split metres for the remaining fabric.':'Purchase linked to row '+(q.k+1)+'. Check the metres and sale rate.');
+  }
+  var s=choiceBook(d).by[which],it=s&&s.item;
+  if(!it)return say('This item is missing from Stock.');
+  if(change)return ask('Switch the stock item?', 'Use '+it.name+' from this purchase on row '+(q.k+1)+'? Qty and Mtr stay the same. The rate and GST will reset to the new item defaults. This replaces any split on this row.', 'Switch item',apply,false);
+  if(l.picks&&l.picks.length>1)return ask('Replace this split?', 'Use this purchase as the only source for this row?', 'Use purchase',apply,false);
+  apply();
+}
+function refreshPurchases(){
+  var q=purchaseSearch,d=draft;
+  if(!q||d!==q.d||busy||syncing||purchaseRefreshBusy)return;
+  if(!token||navigator.onLine===false){q.msg='Connect and sign in to refresh. The draft is unchanged.';redrawFinder();return;}
+  var sameLogin=token;
+  purchaseRefreshBusy=busy=true;
+  q.msg='Checking the latest purchases…';redrawFinder();
+  function done(issue){
+    if(token!==sameLogin)return;
+    purchaseRefreshBusy=busy=false;
+    if(q===purchaseSearch&&draft===d){q.msg=issue;redrawFinder();}
+  }
+  gs('getAll',[],function(data){
+    if(token!==sameLogin)return;
+    if(q!==purchaseSearch||draft!==d)return done('');
+    if(!data||data.lotVersion!==1||!data.me||!data.lines||!data.vouchers)return done('The stock update is missing from Apps Script.');
+    if(d.id&&data.revision!==D.revision)return done('Data changed. Reopen this saved bill before editing it.');
+    if(!data.me.canReports&&me.canReports)return done('Permissions changed. Sign in again.');
+    if(d.fromChallan&&data.revision!==D.revision)return done('Data changed. Reopen the challan before converting it.');
+    D=data;me=data.me;clearIndexes();logRows=null;saveSnapshot();
+    done('Purchases refreshed. Your draft is still here.');render();
+  },function(err){done(err&&err.message==='LOGIN_REQUIRED'?'Session expired. Sign in again after noting your draft.':'Could not refresh. Check your connection. The draft is unchanged.');});
+}
+function purchaseSummary(list){
+  var by=lotLines_(D);
+  return function(v){
+    var lines=by[v.id]||[];
+    return '<td class="private-source">'+(lines.length?lines.map(function(l){
+      return esc(l.itemName)+' · '+lotAmount_(l)+' m';
+    }).join('<br>'):'<span class="bad">No item rows loaded</span>')+'</td>';
+  };
+}
+
 function sourcePanel(){
   var d=workingLots();
   if(!d||d.type==='PURCHASE'||!d.lines.some(function(l){return l.itemId;}))return '';
@@ -441,22 +634,25 @@ function sourcePanel(){
       var s=book.by[l.itemId]; if(!s)return '';
       var lots=Object.keys(s.lots).map(function(id){return s.lots[id];}).sort(function(a,b){return String(a.v&&a.v.date||'').localeCompare(String(b.v&&b.v.date||''));});
       var parts=pickList(l);
-      if(parts.length===1&&!parts[0].key&&!lots.some(function(r){return !!r.v;}))parts[0].key=NO_LOT_;
+      // A blank automatic choice must not hide a real source after a refresh.
+      if(parts.length===1&&parts[0].auto&&lots.some(function(r){return !!r.v;}))parts[0]={key:'',m:''};
+      if(parts.length===1&&!parts[0].key&&!lots.some(function(r){return !!r.v;})&&s.item&&s.item.openingStock>0)parts[0]={key:NO_LOT_,m:'',auto:true};
       return '<div class="src-item"><div class="src-head"><b>'+ (k+1)+'. '+esc((s.item||{}).name||l.itemName)+'</b><b id="srcQty'+k+'">'+lotAmount_(l)+' m</b></div>'+
         parts.map(function(p,j){
           var data=' data-row="'+k+'" data-part="'+j+'"', options='',seen=false;
           lots.forEach(function(r){
             var selected=r.key===p.key;
-            if(!selected&&(r.left<=0||(r.v&&r.v.date>d.date)))return;
+            var reason=sourceProblem(r,d,s);
             if(selected)seen=true;
             var label=sourceTitle(r)+(r.v?' · '+dmy(r.v.date):'')+' · '+r.left+' m left';
-            options+='<option value="'+esc(r.key)+'"'+(selected?' selected':'')+'>'+esc(label)+'</option>';
+            options+='<option value="'+esc(r.key)+'"'+(selected?' selected':'')+(reason?' disabled':'')+'>'+esc(label+(reason?' · '+reason:''))+'</option>';
           });
           if(!seen&&p.key&&p.key!==NO_LOT_)options+='<option selected value="'+esc(p.key)+'">Unavailable · choose again</option>';
           return '<div class="src-choice"><label>Supplier / purchase bill<select data-pick="key"'+data+'><option value="">Choose source</option>'+options+
             '<option value="@unknown"'+(p.key===NO_LOT_?' selected':'')+'>Unassigned · link later</option></select></label>'+
             (parts.length>1?'<label>Metres<input type="number" min="0" step="any" inputmode="decimal" value="'+esc(p.m)+'" data-pick="m"'+data+'></label><button type="button" class="btn alt sm" data-act="removeSource"'+data+' aria-label="Remove source">✕</button>':'')+'</div>';
         }).join('')+
+        sourceBanner(s,d,lots,k)+
         '<div class="src-end"><button type="button" class="btn alt sm" data-act="splitSource" data-row="'+k+'">'+(parts.length===1?'Split metres':'+ Add source')+'</button><span id="srcDiff'+k+'">'+(parts.length>1?splitMessage(l):'')+'</span></div>'+
         (s.unknown?'<small>'+s.unknown+' m still unassigned on other entries. Each source shows its balance before these deductions.</small>':'')+'</div>';
     }).join('')+
@@ -467,7 +663,7 @@ function redrawSources(){
 }
 function sourceInput(el){
   var d=workingLots(),l=d.lines[+el.dataset.row],p=l.picks[+el.dataset.part];
-  if(el.dataset.pick==='key')p.key=el.value;
+  if(el.dataset.pick==='key'){p.key=el.value;delete p.auto;}
   else p.m=el.value;
   if(l.picks.length>1)$('#srcDiff'+el.dataset.row).textContent=splitMessage(l);
 }
@@ -713,7 +909,7 @@ var pendingLogin = null;
 var D, tab = 'Home', rep = 'Bill register', justSaved = null, draft = null, edit = null, busy = false, pay = null, logRows = null, outParty = '', outSide = 'R', me = null, token = null, uedit = null;
 var filter = { from:'', to:'', party:'' }, books = { from:'', to:'', mode:'Cash' }, ins = 30;
 var TABS = ['Home','Sale Bill','Challan','Purchase','Money','Expenses','Parties','Stock','Outstanding','Reports','Setup'];
-var REPS = ['Bill register','Day book','Cash book','Best & slowest','Activity log'];
+var REPS = ['Bill register','GST & Profit','Day book','Cash book','Best & slowest','Activity log'];
 var STATES = [['01','Jammu and Kashmir'],['02','Himachal Pradesh'],['03','Punjab'],['04','Chandigarh'],['05','Uttarakhand'],['06','Haryana'],['07','Delhi'],['08','Rajasthan'],['09','Uttar Pradesh'],['10','Bihar'],['11','Sikkim'],['12','Arunachal Pradesh'],['13','Nagaland'],['14','Manipur'],['15','Mizoram'],['16','Tripura'],['17','Meghalaya'],['18','Assam'],['19','West Bengal'],['20','Jharkhand'],['21','Odisha'],['22','Chhattisgarh'],['23','Madhya Pradesh'],['24','Gujarat'],['26','Dadra and Nagar Haveli and Daman and Diu'],['27','Maharashtra'],['29','Karnataka'],['30','Goa'],['31','Lakshadweep'],['32','Kerala'],['33','Tamil Nadu'],['34','Puducherry'],['35','Andaman and Nicobar Islands'],['36','Telangana'],['37','Andhra Pradesh'],['38','Ladakh']];
 var EXP_CATS = ['Rent','Salary','Electricity','Transport','Tea and food','Repairs','Packing','Phone and internet','Other'];
 var MODES = ['Cash','UPI','Bank','Cheque'];
@@ -767,6 +963,8 @@ function tabsFor() {
 function tokStore() { return HOSTED ? localStorage : sessionStorage; }
 function saveToken() { try { tokStore().setItem('tok', token); } catch (e) { /* ignore */ } }
 function showLogin(msg) {
+  reportReset();
+  purchaseSearch=null;purchaseRefreshBusy=false;
   showSources=false;sourceEdit=null;lotFilters={item:'',customer:'',supplier:''};
   sheetNotice='';sheetError=sheetRunning=false;
   pendingLogin = null;
@@ -1185,7 +1383,7 @@ var VIEWS = {
   },
 
   'Reports': function () {
-    var tabs = REPS.map(function (r) { return '<button class="btn sm' + (r === rep ? '' : ' alt') + '" data-rep="' + r + '">' + r + '</button>'; }).join(' ');
+    var tabs = REPS.map(function (r) { return '<button class="btn sm' + (r === rep ? '' : ' alt') + '" data-rep="' + esc(r) + '">' + esc(r) + '</button>'; }).join(' ');
     return '<div class="row" style="margin:0 0 12px">' + tabs + '</div>' + REPVIEWS[rep]();
   },
 
@@ -1225,7 +1423,320 @@ function booksForm(showMode) {
     (showMode ? '<label>Show<select id="bMode">' + ['Cash','Current','Savings','Unassigned','Bank','All'].map(function (m) { return '<option value="' + m + '"' + (books.mode === m ? ' selected' : '') + '>' + bookLabels[m] + '</option>'; }).join('') + '</select></label>' : '') +
     '</div><div class="row"><button class="btn" data-act="books">Show</button></div></div>';
 }
+// Read-only. Profit uses integer paise, while the tax report also preserves a
+// third decimal for the existing equal split GST option.
+var GST_PROFIT_VERSION=2, GST_KEYS=['cgst','sgst','igst'];
+function reportInt(n){
+  if(!Number.isSafeInteger(n))throw Error('Check the amount or select a shorter date range.');
+  return n;
+}
+function reportTax(v){return reportInt(scaledProduct_([v],3));}
+function sumTax(a){return reportInt(a[0]+a[1]+a[2]);}
+function taxForPeriod(out,booked,inputs){
+  var opening=[0,0,0],current=booked.slice(),override=false;
+  GST_KEYS.forEach(function(key,j){
+    var inValue=inputs&&inputs.current&&inputs.current[j],carry=inputs&&inputs.opening&&inputs.opening[j];
+    if(inValue!=null){current[j]=inValue;override=true;}
+    if(carry!=null){opening[j]=carry;override=true;}
+    [current[j],opening[j],out[j]].forEach(function(x){if(reportInt(x)<0)throw Error('Check negative tax amounts before using the estimate.');});
+  });
+  var available=current.map(function(n,j){return reportInt(n+opening[j]);});
+  var rest=available.slice(),due=out.slice(),applied=[[0,0,0],[0,0,0],[0,0,0]];
+  function apply(src,to,limit){
+    var use=Math.min(rest[src],due[to],limit==null?Infinity:limit);
+    rest[src]-=use;due[to]-=use;applied[src][to]+=use;
+  }
+  // After IGST on IGST, give priority to uncovered local liabilities. Share
+  // evenly where feasible, then use own-head credits and any surplus against IGST.
+  function splitIGST(c,s){
+    var amount=Math.min(rest[2],c+s);
+    var first=Math.min(c,Math.max(amount-s,Math.floor(amount/2)));
+    apply(2,0,first);apply(2,1,amount-first);
+  }
+  apply(2,2);
+  splitIGST(Math.max(0,due[0]-rest[0]),Math.max(0,due[1]-rest[1]));
+  splitIGST(due[0],due[1]);
+  apply(0,0);apply(1,1);apply(0,2);apply(1,2);
+  var used=out.map(function(n,j){return n-due[j];});
+  return {out:out,booked:booked,current:current,opening:opening,available:available,used:used,applied:applied,
+          due:due,rest:rest,net:sumTax(due),unused:sumTax(rest),override:override};
+}
+function reportUnits(x){
+  if(!Number.isFinite(x)||x<0||x>=1e15)throw Error('Check the stock quantities.');
+  return BigInt(x.toFixed(9).replace('.',''));
+}
+function portionPaise(amount,part,total){
+  var a=BigInt(amount),b=reportUnits(part),c=reportUnits(total);
+  if(!c)throw Error('Check the purchased quantity.');
+  return reportInt(Number((a*b+c/BigInt(2))/c));
+}
+function reportData(db,from,to,inputs){
+  var byId=lotMap_(),idx=lotLines_(db),costs=lotMap_(),sales=[],expenseGroups=lotMap_();
+  var out=[0,0,0],bought=[0,0,0],revenue=0,purchaseValue=0,expense=0,expenseCount=0,order=0;
+  var rows=[],known=0,estimates=0,missing=0,purchaseCount=0,gross=null;
+  db.items.forEach(function(i){byId[i.id]=i;});
+  db.vouchers.forEach(function(v){
+    if(v.status!=='ACTIVE'||(v.type!=='SALE'&&v.type!=='PURCHASE')||v.date>to)return;
+    var rows=idx[v.id]||[],buy=v.type==='PURCHASE';
+    if(v.date>=from){
+      GST_KEYS.forEach(function(k,j){var arr=buy?bought:out;arr[j]=reportInt(arr[j]+reportTax(v[k]||0));});
+      if(buy){purchaseValue=reportInt(purchaseValue+cents_(v.taxable));purchaseCount++;}
+      else revenue=reportInt(revenue+cents_(v.taxable));
+    }
+    if(!buy){sales.push({v:v,order:order++});return;}
+    var items=costs[v.id]=lotMap_(),subtotal=0;
+    rows.forEach(function(l){
+      var a=items[l.itemId]||(items[l.itemId]={qty:0,amount:0,issued:0,allocated:0,date:v.date,label:v.partyName+' · '+v.number,invalid:false});
+      var m=lotAmount_(l),moneyIn=cents_(l.amount);
+      if(!(m>0)||!Number.isSafeInteger(moneyIn)||moneyIn<0)a.invalid=true;
+      a.qty=tidyUnits_(a.qty+m);
+      a.amount=reportInt(a.amount+moneyIn);subtotal=reportInt(subtotal+moneyIn);
+    });
+    if(subtotal!==cents_(v.taxable))Object.keys(items).forEach(function(id){items[id].invalid=true;});
+  });
+  sales.sort(function(a,b){return a.v.date.localeCompare(b.v.date)||a.order-b.order;});
+  sales.forEach(function(entry){
+    var v=entry.v,ls=idx[v.id]||[],inside=v.date>=from,amount=0,estimate=false,error='',details=[];
+    var base=cents_(v.taxable);
+    var linked;
+    try{linked=fromSavedLots_(v,ls);}catch(e){error='Check source links';linked=[];}
+    if(!ls.length||ls.reduce(function(n,l){return n+cents_(l.amount);},0)!==base)error='Check sale lines';
+    linked.forEach(function(l){
+      var qty=lotAmount_(l),parts=l.picks.length?l.picks:[{key:NO_LOT_,m:qty}];
+      if(!qty||tidyUnits_(parts.reduce(function(n,p){return n+Number(p.m);},0))!==qty){error='Check split metres';return;}
+      parts.forEach(function(p){
+        var m=Number(p.m),lineCost=0,tag='';
+        if(!isFinite(m)||m<=0){error='Check split metres';return;}
+        if(p.key===NO_LOT_||p.key===OPEN_LOT_){
+          if(!inside)return;
+          var rate=Number((byId[l.itemId]||{}).buyRate);
+          tag=p.key===OPEN_LOT_?'Opening stock':'Unassigned';
+          if(!(rate>0)||!isFinite(rate)){error='Purchase rate needed';tag+=' · missing cost';}
+          else {estimate=true;lineCost=reportInt(scaledProduct_([m,rate],2));tag+=' · item rate';}
+        }else{
+          var lot=costs[p.key]&&costs[p.key][l.itemId];
+          if(!lot||lot.invalid||lot.date>v.date||!(lot.qty>0)||!(lot.amount>0)){
+            error='Check linked purchase';tag='Purchase cost missing';
+          }else{
+            tag=lot.label;
+            // Use the difference between successive cumulative costs. Selling the
+            // last metre exhausts the exact bill cost even with fractional splits.
+            lot.issued=tidyUnits_(lot.issued+m);
+            if(lot.issued>lot.qty){error='Check purchased metres';}
+            else {
+              var target=portionPaise(lot.amount,lot.issued,lot.qty);
+              lineCost=target-lot.allocated;lot.allocated=target;
+            }
+          }
+        }
+        if(inside){
+          amount=reportInt(amount+lineCost);
+          details.push(l.itemName+' · '+m+' '+(l.mtr>0||isMetre_(l.unit)?'m':l.unit||'units')+' · '+tag);
+        }
+      });
+    });
+    if(!inside)return;
+    if(error)missing++;
+    else {known=reportInt(known+amount);if(estimate)estimates++;}
+    rows.push({id:v.id,date:v.date,bill:v.number,customer:v.partyName,value:base,cost:error?null:amount,
+      profit:error?null:base-amount,error:error,estimate:estimate,sources:details});
+  });
+  (db.expenses||[]).forEach(function(e){
+    if(e.status!=='ACTIVE'||!inRange(e.date,from,to))return;
+    var cat=e.category||'Other',n=cents_(e.amount);
+    expense=reportInt(expense+n);expenseCount++;
+    expenseGroups[cat]=reportInt((expenseGroups[cat]||0)+n);
+  });
+  if(!missing)gross=reportInt(revenue-known);
+  return {from:from,to:to,tax:taxForPeriod(out,bought,inputs),sales:revenue,buys:purchaseValue,saleCount:rows.length,
+    purchaseCount:purchaseCount,expenseCount:expenseCount,expense:expense,categories:expenseGroups,cost:missing?null:known,
+    gross:gross,missing:missing,estimates:estimates,rows:rows.reverse()};
+}
+
+var profitRange=null,profitInputs=null;
+function profitPeriod(mode){
+  var end=today(),first=end.slice(0,8)+'01',from=first;
+  if(mode==='prev'){end=addDays(first,-1);from=end.slice(0,8)+'01';}
+  if(mode==='year')from=(+end.slice(0,4)-(end.slice(5,7)<'04'?1:0))+'-04-01';
+  if(mode==='all'){
+    from=[].concat(D.vouchers,D.expenses||[]).reduce(function(day,e){
+      return e.status==='ACTIVE'&&e.type!=='CHALLAN'&&bankDateOK_(e.date)&&e.date<day?e.date:day;
+    },end);
+  }
+  return {from:from,to:end,mode:mode};
+}
+function reportReset(){profitRange=null;profitInputs=null;}
+function changeProfitPeriod(b){
+  if(!full())return;
+  var r=b.dataset.period?profitPeriod(b.dataset.period):{from:val('prStart'),to:val('prEnd'),mode:'custom'};
+  if(!bankDateOK_(r.from)||!bankDateOK_(r.to)||r.from>r.to)return say('Choose valid dates, starting with the earlier date.');
+  if(!profitRange||r.from!==profitRange.from||r.to!==profitRange.to)profitInputs=null;
+  profitRange=r;render();
+}
+function checkShownPeriod(){
+  if(val('prStart')!==profitRange.from||val('prEnd')!==profitRange.to){
+    say('Press Show to apply your new dates first.');return false;
+  }
+  return true;
+}
+function overrideCredit(){
+  if(!full()||!checkShownPeriod())return;
+  var a={opening:[],current:[]},changed=false;
+  try{
+    ['current','opening'].forEach(function(group){
+      GST_KEYS.forEach(function(k){
+        var raw=val('pr'+group+k).trim();
+        if($('#pr'+group+k).validity && $('#pr'+group+k).validity.badInput)throw Error('Check the credit amounts and apply again.');
+        if(!raw){a[group].push(null);return;}
+        if(!/^\d+(?:\.\d{1,3})?$/.test(raw))throw Error('Use positive amounts or zero, with up to three decimals.');
+        a[group].push(reportTax(raw));changed=true;
+      });
+    });
+    profitInputs=changed?a:null;
+  }catch(e){return say(e.message);}
+  render();say(changed?'GST estimate updated for this period.':'Using purchase GST again.');
+}
+function profitCash(n){return n==null?'Cost needed':rupees(n);}
+function profitGST(n){return '₹'+taxText(n/1000);}
+function profitMargin(n,base){return base>0&&n!=null?(100*n/base).toFixed(2)+'% margin':'';}
+function profitMetric(label,value,help,style){
+  return '<div class="pr-metric '+style+'"><span>'+label+'</span><strong>'+value+'</strong><small>'+help+'</small></div>';
+}
+function profitLine(name,value,bold){
+  return '<div class="pr-line'+(bold?' pr-em':'')+'"><span>'+esc(name)+'</span><b>'+esc(value)+'</b></div>';
+}
+function profitControls(){
+  var r=profitRange;
+  return '<div class="card pr-controls"><div class="pr-top"><h2>GST &amp; Profit</h2><div class="pr-presets">'+
+    [['month','This month'],['prev','Last month'],['year','Financial year'],['all','All to date']].map(function(x){
+      return '<button class="btn sm'+(x[0]===r.mode?'':' alt')+'" data-act="profitPeriod" data-period="'+x[0]+'">'+x[1]+'</button>';
+    }).join('')+'</div></div><div class="pr-dates">'+field('From','prStart',r.from,'date')+field('To','prEnd',r.to,'date')+
+    '<button class="btn" data-act="profitPeriod">Show</button><button class="btn alt" data-act="profitExport">Download CSV</button></div></div>';
+}
+function taxInputsHTML(t){
+  return '<details class="pr-details"><summary>Adjust eligible input tax credit</summary>'+
+    '<p>Blank fields use purchase GST for the period and zero opening credit. Enter 0 to exclude all credit for a tax type. Enter opening credit separately.</p>'+
+    ['current','opening'].map(function(group){
+      return '<h3>'+(group==='current'?'Eligible credit for this period':'Unused credit at the start')+'</h3><div class="pr-credit">'+
+        GST_KEYS.map(function(k,i){
+          var val=profitInputs&&profitInputs[group][i];
+          return field(k.toUpperCase()+' ₹','pr'+group+k,val==null?'':val/1000,'number','min="0" step="0.001" inputmode="decimal" placeholder="'+(group==='current'?t.booked[i]/1000:'0')+'"');
+        }).join('')+'</div>';
+    }).join('')+
+    '<div class="row"><button class="btn" data-act="applyCredit">Apply credit</button><button class="btn alt" data-act="resetCredit">Use book figures</button></div>'+
+    '<p>Changes affect only this estimate. Reloading, signing out or changing the period clears them. Download a copy to keep your figures.</p></details>';
+}
+function profitReport(){
+  if(!full())return '';
+  if(!profitRange)profitRange=profitPeriod('month');
+  if(profitRange.mode!=='custom' && profitRange.to!==(profitRange.mode==='prev'?addDays(today().slice(0,8)+'01',-1):today())){
+    profitRange=profitPeriod(profitRange.mode);profitInputs=null;
+  }
+  var controls=profitControls(),r;
+  try{r=reportData(D,profitRange.from,profitRange.to,profitInputs);}
+  catch(e){return controls+'<div class="card bad">'+esc(e.message)+' <button class="btn alt sm" data-act="resetCredit">Reset credit</button></div>';}
+  var t=r.tax,margin=profitMargin(r.gross,r.sales);
+  var warns='';
+  if(Q.length||isOffline())warns+='<p class="pr-warn">Using the last synced records. Waiting uploads are excluded.</p>';
+  if(r.missing)warns+='<p class="pr-warn">Review '+r.missing+' sale bill(s) under Bill costs. Gross profit is hidden while costs are missing.</p>';
+  if(r.estimates)warns+='<p class="pr-warn">'+r.estimates+' bill(s) use the current Stock purchase rate for opening or unassigned fabric. Profit is estimated. Link the original purchases for more precise costs.</p>';
+  var review=r.rows.slice().sort(function(a,b){return Number(!!b.error)-Number(!!a.error)||Number(b.estimate)-Number(a.estimate);});
+  var title=dmy(r.from)+' – '+dmy(r.to);
+  var allocation=GST_KEYS.map(function(k,j){
+    return '<tr><td>'+k.toUpperCase()+'</td><td class="n">'+profitGST(t.out[j])+'</td><td class="n">'+profitGST(t.used[j])+'</td><td class="n"><b>'+profitGST(t.due[j])+'</b></td></tr>';
+  });
+  var credits=GST_KEYS.map(function(k,j){
+    return '<tr><td>'+k.toUpperCase()+'</td><td class="n">'+profitGST(t.booked[j])+'</td><td class="n">'+profitGST(t.current[j])+'</td><td class="n">'+profitGST(t.opening[j])+'</td><td class="n">'+profitGST(t.rest[j])+'</td></tr>';
+  });
+  var cats=Object.keys(r.categories).sort(function(a,b){return r.categories[b]-r.categories[a];});
+  var estimate=r.estimates?'Estimated':'';
+  return '<div class="pr-report">'+controls+
+    '<div class="pr-top pr-caption"><b>'+title+'</b><span>All parties · '+r.saleCount+' sales · '+r.purchaseCount+' purchases</span></div>'+warns+
+    '<div class="pr-metrics">'+
+      profitMetric('Net GST payable',profitGST(t.net),t.override?'Estimate with adjusted credit':'Estimate using purchase GST','pr-gst')+
+      profitMetric('Gross profit',profitCash(r.gross),r.missing?'Review bill costs':[estimate,margin].filter(Boolean).join(' · ')||'Sales less cost of goods sold',r.gross<0?'pr-loss':'pr-gross')+
+    '</div>'+
+    '<div class="pr-columns"><section class="card"><h2>GST estimate</h2>'+
+      profitLine('GST on sales',profitGST(sumTax(t.out)))+
+      profitLine('Less credit used',profitGST(sumTax(t.used)))+
+      profitLine('Net GST payable',profitGST(t.net),true)+
+      profitLine('Unused credit',profitGST(t.unused))+
+      '<p>'+(t.override?'Adjusted figures apply. Blank fields still use book figures.':'This assumes purchase GST is eligible and opening credit is zero.')+' Check GSTR-2B and your credit ledger before filing. This estimate excludes reverse charge, cash payments, interest and special restrictions.</p>'+
+      taxInputsHTML(t)+'</section>'+
+    '<section class="card"><h2>Gross profit</h2>'+
+      profitLine('Sales excluding GST',profitCash(r.sales))+
+      profitLine('Less cost of goods sold',profitCash(r.cost))+
+      profitLine('Gross profit',profitCash(r.gross),true)+
+      '<p>Sales include unpaid invoices. Costs use the fabric sold from each linked purchase, including earlier purchases. GST is excluded from sales and purchase costs. Credit adjustments only change the GST estimate.</p>'+
+      '<details class="pr-details"><summary>Recorded expenses · '+profitCash(r.expense)+'</summary>'+
+        (cats.length?cats.map(function(c){return profitLine(c,profitCash(r.categories[c]));}).join(''):'<p>No expenses recorded.</p>')+'</details></section></div>'+
+    '<details class="card pr-details"><summary>CGST, SGST and IGST breakdown</summary>'+
+      '<h3>Tax on sales</h3>'+table(['Tax type','#Output GST','#Credit applied','#Payable'],allocation)+
+      '<h3>Input tax credit</h3>'+table(['Credit type','#Purchase GST','#Period credit','#Opening','#Unused'],credits)+
+      '<p>Integrated tax credit is applied first. The remaining central and state credits can cover their own tax and then integrated tax. Unused credit is shown separately. Multi-month results combine the entire selected range.</p></details>'+
+    '<details class="card pr-details"'+(r.missing?' open':'')+'><summary>Bill costs · '+r.saleCount+' sales</summary>'+
+      '<p>Split purchases are costed by the metres sold from each bill. Repeated rows of one item on one purchase use that bill’s average cost per unit. Stock without a linked purchase uses the current purchase rate if available.</p>'+
+      pagedTable(['Date','Sale bill','Customer','Item and cost source','#Sales','#Cost','#Gross profit',''],review,function(x){
+        return '<tr><td>'+esc(dmy(x.date))+'</td><td>'+esc(x.bill)+'</td><td>'+esc(x.customer)+'</td><td class="pr-note">'+x.sources.map(esc).join('<br>')+
+          (x.error?'<b class="bad">'+esc(x.error)+'</b>':x.estimate?'<b>Estimated</b>':'')+'</td><td class="n">'+profitCash(x.value)+'</td><td class="n">'+profitCash(x.cost)+'</td><td class="n">'+profitCash(x.profit)+'</td><td>'+
+          (canDel()?'<button class="btn alt sm" data-act="linkDocument" data-id="'+esc(x.id)+'">Stock source</button>':'')+'</td></tr>';
+      },'No sales in this period.')+'</details>'+
+    '<p class="pr-caption">Keep this report and its CSV private. Both include supplier details. The totals exclude cancelled entries, challans, payments, receipts and transfers.</p></div>';
+}
+
+function reportCSV(r){
+  var t=r.tax;
+  function amount(n){return n==null?'Cost needed':(n/100).toFixed(2);}
+  function tax(n){return (n/1000).toFixed(n%10?3:2);}
+  var rows=[
+    ['J.K Billing','Internal GST and profit estimate','INR'],['Period',r.from,r.to],
+    ['Data','Synced records only. Excludes cancelled entries and challans.'],
+    ['Credit basis',t.override?'Adjusted inputs and defaults':'All purchase GST assumed eligible. Opening credit assumed zero.'],
+    ['Credit check','Review GSTR-2B and ledger before filing. Excludes reverse charge, interest, cash payments and special restrictions.'],
+    ['Net GST payable',tax(t.net)],['Unused credit',tax(t.unused)],[],
+    ['Sales excluding GST',amount(r.sales)],['Cost of goods sold',amount(r.cost)],['Gross profit',amount(r.gross)],
+    ['Recorded expenses',amount(r.expense)],
+    ['Bills missing cost',r.missing],['Bills with estimated costs',r.estimates],
+    ['Cost basis','Linked purchase costs excluding GST. Estimated costs use current Stock rates. Expenses as entered.'],[],
+    ['Tax type','Output GST','Credit applied','Payable','Purchase GST','Period credit','Opening credit','Credit left']
+  ];
+  GST_KEYS.forEach(function(k,i){rows.push([k.toUpperCase(),tax(t.out[i]),tax(t.used[i]),tax(t.due[i]),tax(t.booked[i]),tax(t.current[i]),tax(t.opening[i]),tax(t.rest[i])]);});
+  rows.push([],['Credit source','Applied to CGST','Applied to SGST','Applied to IGST']);
+  GST_KEYS.forEach(function(k,i){rows.push([k.toUpperCase()].concat(t.applied[i].map(tax)));});
+  rows.push([],['Expense category','Amount']);
+  Object.keys(r.categories).forEach(function(k){rows.push([k,amount(r.categories[k])]);});
+  rows.push([],['Date','Sale bill','Customer','Source','Sales excluding GST','Cost','Gross profit','Cost basis']);
+  r.rows.forEach(function(x){
+    rows.push([x.date,x.bill,x.customer,x.sources.join(' | '),amount(x.value),amount(x.cost),amount(x.profit),x.error||(x.estimate?'Estimated':'Linked purchase')]);
+  });
+  function cell(v){
+    var s=String(v==null?'':v);
+    if(/^[\s\u0000-\u001f]*[=+@-]/.test(s)&&!/^-\d+(\.\d+)?$/.test(s))s="'"+s;
+    return '"'+s.replace(/"/g,'""')+'"';
+  }
+  return '\ufeff'+rows.map(function(row){return row.map(cell).join(',');}).join('\r\n');
+}
+function exportProfit(){
+  if(!full()||!profitRange||!checkShownPeriod())return;
+  try{
+    var pending=['current','opening'].some(function(group){
+      return GST_KEYS.some(function(k,i){
+        var f=$('#pr'+group+k),raw=f.value.trim(),saved=profitInputs&&profitInputs[group][i];
+        if(f.validity&&!f.validity.valid)return true;
+        if(!raw)return saved!=null;
+        return saved==null||Number(raw)!==saved/1000;
+      });
+    });
+    if(pending)return say('Apply your credit changes or use book figures before downloading.');
+    var r=reportData(D,profitRange.from,profitRange.to,profitInputs);
+    var a=document.createElement('a'),url=URL.createObjectURL(new Blob([reportCSV(r)],{type:'text/csv;charset=utf-8;'}));
+    a.href=url;a.download='JK-GST-Profit-'+r.from+'-to-'+r.to+'.csv';
+    document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url);},3000);
+  }catch(e){say(e.message);}
+}
+
 var REPVIEWS = {
+  'GST & Profit':profitReport,
   'Bill register': function () {
     var list = reportRows();
     var t = { SALE:[0,0,0,0,0], PURCHASE:[0,0,0,0,0] };
@@ -1269,7 +1780,7 @@ var REPVIEWS = {
       (withStock ? '<td class="n">' + stockOf(s.item) + '</td><td class="n">' + money(stockOf(s.item) * s.item.buyRate) + '</td><td>' + (s.last ? dmy(s.last) : 'Never sold') + '</td>' : '<td class="n">' + money(s.profit) + '</td>') + '</tr>'; };
     return '<div class="card"><label style="max-width:240px">Period<select data-ins="1">' + [[7,'Last 7 days'],[30,'Last 30 days'],[90,'Last 90 days'],[365,'Last 365 days']].map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === ins ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
       '<p>Stock that did not sell at all in this period is worth <b>₹' + money(dead) + '</b> at cost.</p></div>' +
-      '<div class="card"><h2>Best selling</h2>' + table(['Item','#Sold','#Sales ₹','#Profit ₹ (approx)'], best.map(function (s) { return row(s, false); }), 'No sales in this period.') + '</div>' +
+      '<div class="card"><h2>Best selling</h2>' + table(['Item','#Sold','#Sales ₹','#Gross ₹ at current stock rate'], best.map(function (s) { return row(s, false); }), 'No sales in this period.') + '</div>' +
       '<div class="card"><h2>Slowest moving (items in stock)</h2>' + table(['Item','#Sold','#Sales ₹','#In stock','#Stock value','Last sold'], slow.map(function (s) { return row(s, true); }), 'No stock yet.') + '</div>';
   },
   'Activity log': function () {
@@ -1386,11 +1897,12 @@ function voucherView(type) {
     '</div><p id="hint" class="mute" style="margin:8px 0 0">' + partyHint() + '</p>' +
     '<p class="measure-help">Enter metres per unit in <b>Mtr</b>. Use 1 for a flat unit rate.</p><div class="scroll" id="lines"><table><thead><tr><th>Item</th><th>Qty</th><th>Mtr</th><th>' + (ch?'Rate (optional)':'Rate') + '</th>' + (ch?'':'<th>GST %</th>') + '<th class="n">Amount</th><th></th></tr></thead><tbody>' +
     draft.lines.map(function (l, k) {
-      return '<tr><td><select data-l="itemId" data-k="' + k + '">' + opts(D.items, l.itemId, 'Select item') + '</select></td>' +
+      return '<tr><td><select data-l="itemId" data-k="' + k + '">' + opts(D.items, l.itemId, 'Select item') + '</select>'+
+        (buyer&&!l.itemId&&D.lotVersion===1?'<button type="button" data-act="findPurchase" class="pick-link private-source" data-k="'+k+'">Find purchase</button>':'')+'</td>' +
         cols.map(function (f) { return '<td><input type="number" min="0" step="any" inputmode="decimal" aria-label="' + ({qty:'Qty',mtr:'Mtr',rate:'Rate',gst:'GST %'})[f] + '" data-l="' + f + '" data-k="' + k + '" value="' + esc(l[f]) + '"></td>'; }).join('') +
         '<td class="n" id="amt' + k + '">' + money(lineAmount_(l)) + '</td><td><button class="btn alt sm" data-act="delLine" data-k="' + k + '" aria-label="Remove row">✕</button></td></tr>';
     }).join('') + '</tbody></table></div>' +
-    (buyer?'<div id="privateSources">'+sourcePanel()+'</div>':'')+
+    (buyer?'<div id="privateSources">'+sourcePanel()+'</div><div id="findHost">'+finderBox()+'</div>':'')+
     '<div id="totals">' + totalsText() + '</div>' +
     '<div class="row"><button class="btn alt" data-act="addLine">+ Add item</button><button class="btn" data-act="saveVoucher">' + (editing ? 'Save changes' : 'Save ' + noun) + '</button></div></div>' +
     '<div class="card"><h2>Recent</h2>' + billTable(D.vouchers.filter(function (v) { return v.type===type; }).slice(-25)) + '</div>';
@@ -1408,9 +1920,10 @@ function totalsText() {
 }
 function typeLabel(v) { return v.type === 'SALE' ? 'Sale' : v.type === 'PURCHASE' ? 'Purchase' : (v.status === 'BILLED' ? 'Challan (billed)' : 'Challan'); }
 function billTable(list) {
-  return pagedTable(['Date','Number','Type','Party name','#Total','Payment',''], list.slice().reverse(), function (v) {
+  var showItems=tab==='Purchase'&&full(),summary=showItems?purchaseSummary(list):null;
+  return pagedTable(['Date','Number','Type','Party name'].concat(showItems?['Items / metres']:[]).concat(['#Total','Payment','']), list.slice().reverse(), function (v) {
     var off = v.status==='CANCELLED', ps = payStatus(v);
-    return '<tr class="' + (off?'off':'') + '"><td>' + dmy(v.date) + '</td><td>' + esc(v.number) + '</td><td>' + typeLabel(v) + '</td><td>' + esc(v.partyName) + '</td><td class="n">' + (v.type==='CHALLAN' && !v.total ? '' : money(v.total)) + '</td><td class="' + (ps === 'Paid' ? '' : ps ? 'bad' : '') + '">' + ps + '</td><td>' +
+    return '<tr class="' + (off?'off':'') + '"><td>' + dmy(v.date) + '</td><td>' + esc(v.number) + '</td><td>' + typeLabel(v) + '</td><td>' + esc(v.partyName) + '</td>'+(showItems?summary(v):'')+'<td class="n">' + (v.type==='CHALLAN' && !v.total ? '' : money(v.total)) + '</td><td class="' + (ps === 'Paid' ? '' : ps ? 'bad' : '') + '">' + ps + '</td><td>' +
       '<button class="btn alt sm" data-act="print" data-id="' + v.id + '">Print A4</button> <button class="btn alt sm" data-act="receipt" data-id="' + v.id + '">Receipt</button> <button class="btn alt sm" data-act="share" data-id="' + v.id + '">WhatsApp PDF</button>' +
       (full() && canDel() && D.lotVersion===1 && v.type!=='PURCHASE' && v.status==='ACTIVE' ? ' <button class="btn alt sm private-source" data-act="linkDocument" data-id="' + esc(v.id) + '">Stock source</button>' : '') +
       (canDel() && v.status==='ACTIVE' ? ' <button class="btn alt sm" data-act="editVoucher" data-id="' + v.id + '">Edit</button>' : '') +
@@ -1735,12 +2248,16 @@ function closeMore() { moreOpen = false; $('#more').style.display = 'none'; }
 /* ---------- events ---------- */
 function findV(id) { return indexes().voucher[id]; }
 var ACTIONS = {
+  profitPeriod:changeProfitPeriod,applyCredit:overrideCredit,resetCredit:function(){if(full()){profitInputs=null;render();}},profitExport:exportProfit,
+  findPurchase:openFinder, usePurchase:usePurchase, refreshPurchases:refreshPurchases,
+  showMorePurchases:function(){if(purchaseSearch){purchaseSearch.limit+=24;$('#purchaseResults').innerHTML=finderRows();}},
+  closeFinder:function(){purchaseSearch=null;redrawFinder();},
   applySources:function(){showSources=true;['item','supplier','customer'].forEach(function(k){lotFilters[k]=$('[data-lot-filter="'+k+'"]').value;});render();},
   clearSources:function(){showSources=true;lotFilters={item:'',supplier:'',customer:''};render();},
   splitSource:splitSource,removeSource:removeSource,linkDocument:linkDocument,fixPendingSource:fixPendingSource,
   saveSources:saveSources,closeSources:function(){sourceEdit=null;render();},
   addLine: function () { draft.lines.push(blankLine()); render(); },
-  delLine: function (b) { draft.lines.splice(+b.dataset.k,1); if (!draft.lines.length) draft.lines.push(blankLine()); render(); },
+  delLine: function (b) { purchaseSearch=null; draft.lines.splice(+b.dataset.k,1); if (!draft.lines.length) draft.lines.push(blankLine()); render(); },
   saveVoucher: function () {
     var warns = [], party = partyOf(draft.partyId);
     if (D.measurementVersion!==2) return say('Open the updated app online once before saving new bills.');
@@ -1757,6 +2274,8 @@ var ACTIONS = {
       if(issue) return say('Line '+(k+1)+'. '+issue);
     }
     draft.lotVersion=1;
+    if(draft.type!=='PURCHASE'&&draft.lines.some(function(l){return !l.picks||!l.picks.length||l.picks.some(function(p){return !p.key;});}))
+      return say('Choose a stock source for each row. Use Find purchase or select Unassigned explicitly.');
     if(!checkSourceChoices(draft))return;
     if(!draft.id && draft.type!=='CHALLAN' && num(draft.paidNow)>0 && cents_(draft.paidNow)>cents_(draftTotal()))
       return say('Payment exceeds the bill total. Record any advance separately in Money.');
@@ -1940,7 +2459,7 @@ document.addEventListener('click', function (e) {
   var b = e.target.closest('button'); if (!b) return;
   if (b.dataset.page !== undefined) { var i = Number(b.dataset.page); if (PAGES[i]) { PAGES[i].page += Number(b.dataset.step); updatePage(i); } return; }
   if (moreOpen && !b.closest('#more') && b.dataset.act !== 'more') closeMore();
-  if (b.dataset.tab) { showSources=false;sourceEdit=null; moreOpen = false; tab = b.dataset.tab; edit = null; draft = null; justSaved = null; justQueued = null; outParty = ''; render(); if (tab === 'Reports' && rep === 'Activity log') loadLog(); }
+  if (b.dataset.tab) { purchaseSearch=null;showSources=false;sourceEdit=null; moreOpen = false; tab = b.dataset.tab; edit = null; draft = null; justSaved = null; justQueued = null; outParty = ''; render(); if (tab === 'Reports' && rep === 'Activity log') loadLog(); }
   else if (b.dataset.rep) { rep = b.dataset.rep; render(); if (rep === 'Activity log') loadLog(); }
   else if (ACTIONS[b.dataset.act]) ACTIONS[b.dataset.act](b);
 });
@@ -1952,6 +2471,7 @@ document.addEventListener('keydown', function (e) {
 });
 document.addEventListener('input', function (e) {
   var el = e.target;
+  if(el.id==='purchaseTerm'){filterPurchases(el);return;}
   if(el.dataset.pick){sourceInput(el);return;}
   if(el.id==='xMode') $('#xAccountWrap').style.display=el.value==='Cash'?'none':'';
   if(el.id==='sCurrent'||el.id==='sSavings'){
@@ -1977,7 +2497,7 @@ document.addEventListener('input', function (e) {
   if (el.dataset.a) { pay.alloc[el.dataset.a] = el.value; pay.touched = true; $('#allocNote').innerHTML = allocNote(); }
   if (el.dataset.f) {
     draft[el.dataset.f] = el.value;
-    if(el.dataset.f==='date')redrawSources();
+    if(el.dataset.f==='date'){redrawSources();redrawFinder();}
     if((el.dataset.f==='paidNow'||el.dataset.f==='payMode') && $('#vAccountWrap'))
       $('#vAccountWrap').style.display=num(draft.paidNow)>0 && draft.payMode!=='Cash'?'':'none';
     if (el.dataset.f === 'due') draft.dueTouched = true;
@@ -1988,7 +2508,7 @@ document.addEventListener('input', function (e) {
     var l = draft.lines[+el.dataset.k], f = el.dataset.l;
     if (f === 'itemId') {
       if (l.itemId === el.value) return;
-      l.itemId = el.value; l.picks=[];
+      purchaseSearch=null;l.itemId = el.value; l.picks=[];
       var it = D.items.find(function (i) { return i.id===el.value; });
       if (it) { l.rate = draft.type==='PURCHASE' ? it.buyRate : it.sellRate; l.gst = it.gst; }
       render();
@@ -2008,7 +2528,10 @@ window.addEventListener('online', function () { netDown = false; renderQbar(); s
 window.addEventListener('offline', function () { renderQbar(); });
 window.addEventListener('beforeunload', function (e) { if (Q.length) { e.preventDefault(); e.returnValue = ''; } });
 setInterval(function () { if (Q.length && navigator.onLine !== false) syncQueue(); }, 15000);
-document.addEventListener('change', function (e) { if (e.target.id === 'qfile') loadQueueFile(e.target.files[0]); });
+document.addEventListener('change', function (e) {
+  if(e.target.id==='qfile')loadQueueFile(e.target.files[0]);
+  if(e.target.dataset.pick==='key'&&workingLots())sourceInput(e.target);
+});
 if (HOSTED && 'serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(function(reg){return reg.update();}).catch(function(){}); } catch (e) { /* ignore */ } }
 try { token = tokStore().getItem('tok'); } catch (e) { token = null; }
 if (token) loadAll(); else showLogin();
