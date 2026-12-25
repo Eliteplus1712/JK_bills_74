@@ -3,14 +3,14 @@
 <head>
 <title>J.K Billing</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0b5d4f">
-<meta name="apple-mobile-web-app-title" content="J.K Billing">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="jk-billing-192.png">
 <link rel="apple-touch-icon" href="jk-billing-180.png">
 <script>window.API_URL = 'https://script.google.com/macros/s/AKfycbzhUDaA5JhHHKINBKBZA8W14JELTYDLKC69j2sCDOyVJpd9VQTIaHmGMzCRikW_XFBQ/exec';</script>
+<meta name="theme-color" content="#0b5d4f">
+<meta name="apple-mobile-web-app-title" content="J.K Billing">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 
 <meta charset="utf-8">
 <style>
@@ -2406,7 +2406,7 @@ var ACTIONS = {
     busy = true; say('Sending email code...');
     rpc('beginEmailLogin', [name, pin], function (r) {
       busy = false; pendingLogin = {name:name, pin:pin, challenge:r.challenge}; showCode(r);
-    }, function (e) { busy = false; showLogin(e.message || 'Could not send code'); });
+    }, function (e) { busy = false; if (isNetErr(e)) { netDown = true; return offlineLogin(name, pin); } showLogin(e.message || 'Could not send code'); });
   },
   verifyCode: function () {
     if (busy || !pendingLogin) return;
