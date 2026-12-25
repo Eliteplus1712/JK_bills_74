@@ -181,8 +181,11 @@
     #qbar { position:sticky; top:0; z-index:4; }
   }
 </style>
+<style id="jkSplashCss">#jkSplash{position:fixed;inset:0;z-index:99999;background:#f4f6f5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;opacity:1;transition:opacity .45s ease}#jkSplash.out{opacity:0;pointer-events:none}#jkSplash img{width:132px;height:132px;border-radius:30px;box-shadow:0 10px 30px rgba(11,93,79,.25);animation:jkPop .7s ease-out both}#jkSplash b{font:600 20px system-ui,sans-serif;color:#0b5d4f;letter-spacing:.3px;animation:jkPop .7s .15s ease-out both}@keyframes jkPop{from{opacity:0;transform:scale(.88)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){#jkSplash img,#jkSplash b{animation:none}}</style>
 </head>
 <body>
+<div id="jkSplash" aria-hidden="true"><img src="jk-billing-512.png" alt=""><b>J.K Billing</b></div>
+<script>(function(){var s=document.getElementById("jkSplash");setTimeout(function(){s.classList.add("out");setTimeout(function(){s.remove()},500)},1600)})();</script>
 <nav id="nav"></nav>
 <div id="qbar" role="status"></div>
 <main id="view">Loading your data...</main>
@@ -933,15 +936,37 @@ function fail(e) {
 }
 /* ---------- talking to the server (inside Apps Script, or from the installed phone app) ---------- */
 var HOSTED = !(window.google && google.script && google.script.run);
+var JK_MOBILE_OFFLINE=1;
 var netDown = false;
-function isOffline() { return navigator.onLine === false || netDown; }
+function isOffline() { return navigator.onLine === false || netDown || !!(me && !token); }
 function isNetErr(e) { return !!e && (e.net || navigator.onLine === false || /NETWORK|network|Failed to fetch|timed? ?out|connection|Load failed|unavailable/i.test(e.message || '')); }
 function rpc(fn, args, ok, bad) {
   var good = function (r) { netDown = false; ok(r); };
   if (!HOSTED) { var g = google.script.run.withFailureHandler(bad).withSuccessHandler(good); return g[fn].apply(g, args); }
-  fetch(window.API_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body:JSON.stringify({ fn:fn, args:args }) })
-    .then(function (res) { return res.json(); })
-    .then(function (j) { if (j.error) bad({ message:j.error }); else good(j.result); }, function (e) { bad({ message:'NETWORK ' + (e && e.message || ''), net:true }); });
+  var options = { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body:JSON.stringify({ fn:fn, args:args }) };
+  // Bound only sign-in and first load. Never cancel a bill write on a timer.
+  var signingIn = fn === 'beginEmailLogin', startup = fn === 'getAll' && !D, timer;
+  if ((signingIn || startup) && typeof AbortController !== 'undefined') {
+    var stop = new AbortController();
+    options.signal = stop.signal;
+    timer = setTimeout(function () { stop.abort(); }, 15000);
+  }
+  fetch(window.API_URL, options)
+    .then(function (res) {
+      if (signingIn && !res.ok && res.status >= 400 && res.status < 500) {
+        return {error:'Sign-in request declined. Check your account or try again later.'};
+      }
+      return res.json();
+    })
+    .then(function (j) {
+      clearTimeout(timer);
+      if (j && j.error) return bad({message:j.error});
+      if (signingIn && !(j && j.result && j.result.challenge)) return bad({message:'Invalid sign-in response. Please try again.'});
+      good(j.result);
+    }, function (e) {
+      clearTimeout(timer);
+      bad({message:'NETWORK ' + (e && e.message || ''), net:true});
+    });
 }
 /* every server call carries the login token */
 function gs(fn, args, ok, bad) { return rpc(fn, [token].concat(args), ok, bad || fail); }
@@ -974,7 +999,8 @@ function showLogin(msg) {
   $('#nav').innerHTML = ''; $('#bnav').innerHTML = ''; $('#more').style.display = 'none'; moreOpen = false; renderQbar();
   $('#view').innerHTML = '<div class="card" style="max-width:360px;margin:40px auto"><div class="auth-brand"><img width="54" height="54" src="jk-billing-192.png" alt=""><div><strong>J.K Billing</strong><h2>Log in</h2></div></div>' + (msg ? '<p class="bad">' + esc(msg) + '</p>' : '') +
     field('Your name','lName','') + '<div style="height:10px"></div>' + field('PIN','lPin','','password','inputmode="numeric" autocomplete="current-password"') +
-    '<div class="row"><button class="btn" data-act="login">Send email code</button></div></div>';
+    '<div class="row"><button class="btn" data-act="login">' + (navigator.onLine===false?'Log in offline':'Send email code') + '</button></div>'+
+    '<p class="mute" style="margin:12px 0 0">If the connection fails, this phone can open its saved data with your PIN after a successful online login.</p></div>';
 }
 function showCode(r) {
   $('#view').innerHTML = '<div class="card" style="max-width:360px;margin:40px auto"><h2>Verify email code</h2><p>Enter the six-digit code sent to your registered email. It expires in 5 minutes.</p><p id="codeStatus" class="bad" role="status"></p>' + field('Email code','lCode','','text','inputmode="numeric" autocomplete="one-time-code" maxlength="6"') + '<div class="row"><button class="btn" data-act="verifyCode">Verify and log in</button><button class="btn alt" data-act="resendCode">Resend code</button><button class="btn alt" data-act="restartLogin">Back</button></div></div>';
@@ -2099,17 +2125,20 @@ function hashPin(name, pin) {
 }
 function rememberAuth(name, pin, who) { hashPin(name, pin).then(function (h) { return kvSet('auth_' + ukey(name), { id:ukey(name), hash:h }); }).catch(function () {}); }
 function offlineLogin(name, pin) {
+  busy = true; netDown = true; pendingLogin = null;
+  say('Checking the saved login on this phone…');
   hashPin(name, pin).then(function (h) {
     return kvGet('auth_' + ukey(name)).then(function (a) {
-      if (!a || a.hash !== h) throw new Error('bad');
+      if (!a || a.id !== ukey(name) || a.hash !== h) throw new Error('bad');
       return kvGet('snap_' + a.id);
     });
   }).then(function (snap) {
-    if (!snap) throw new Error('none');
+    if (!snap || !snap.me || ukey(snap.me.name)!==ukey(name)) throw new Error('none');
     token = null; busy = false; me = snap.me; acceptSnapshot(snap);
-    return loadQueue().then(function () { say('Offline: showing the data saved on this phone. New entries wait here until the internet is back.'); render(); });
+    return loadQueue().then(function () { say('Using saved data. Log in online with your email code to upload new entries.'); render(); });
   }).catch(function (e) {
-    showLogin(e && e.message === 'none' ? 'No saved data for this login on this phone yet. Connect to the internet once and log in.' : 'No internet. Wrong name or PIN, or this phone has not logged in online before.');
+    clearTimeout(say.t); $('#msg').style.display='none';
+    showLogin(e && e.message === 'none' ? 'No saved data for this account. Log in online once on this phone.' : 'Could not open the saved login. Check your name and PIN or sign in online on this phone first.');
   });
 }
 function offlineStart() {
@@ -2241,6 +2270,7 @@ function renderQbar() {
   if (!n && !off && token) { el.style.display = 'none'; return; }
   el.style.display = 'flex'; el.className = off ? 'off' : '';
   el.innerHTML = '<span>' + (off ? '<b>● Offline.</b> ' : '') + (n ? n + (n === 1 ? ' entry is' : ' entries are') + ' waiting to upload' + (bad ? ' (' + bad + ' need attention)' : '') + '.' : 'You can keep working. Entries are saved on this phone.') + '</span>' +
+    (!n && !token && navigator.onLine!==false ? '<button class="btn sm" data-act="backOnline">Log in online</button>' : '') +
     (n ? '<span class="row"><button class="btn sm" data-act="syncNow">' + (token ? 'Upload now' : 'Log in to upload') + '</button><button class="btn alt sm" data-act="showQ">View</button></span>' : '');
 }
 function closeMore() { moreOpen = false; $('#more').style.display = 'none'; }
@@ -2337,6 +2367,13 @@ var ACTIONS = {
   more: function () { moreOpen = !moreOpen; $('#more').style.display = moreOpen ? 'grid' : 'none'; },
   showQ: function () { moreOpen = false; showQ = true; render(); window.scrollTo(0,0); },
   hideQ: function () { showQ = false; render(); },
+  backOnline: function () {
+    if (busy || syncing) return;
+    if (navigator.onLine===false) return say('Still offline.');
+    ask('Log in online?', 'Save any unfinished form first. Your saved entries will stay on this phone.', 'Continue', function () {
+      showLogin('Log in with your email code to reconnect.');
+    }, false);
+  },
   syncNow: function () {
     if(busy || syncing) return say('Already uploading.');
     if (!Q.length) return say('Nothing is waiting.');
@@ -2402,11 +2439,18 @@ var ACTIONS = {
   login: function () {
     if (busy) return;
     var name = val('lName').trim(), pin = val('lPin');
+    if (!name || !pin) return say('Enter your name and PIN.');
     if (navigator.onLine===false) return offlineLogin(name, pin);
     busy = true; say('Sending email code...');
     rpc('beginEmailLogin', [name, pin], function (r) {
       busy = false; pendingLogin = {name:name, pin:pin, challenge:r.challenge}; showCode(r);
-    }, function (e) { busy = false; showLogin(e.message || 'Could not send code'); });
+    }, function (e) {
+      busy = false;
+      // Explicit server rejections never trigger the saved login.
+      if (e && e.net === true) return offlineLogin(name, pin);
+      clearTimeout(say.t); $('#msg').style.display='none';
+      showLogin((e && e.message) || 'Could not send code');
+    });
   },
   verifyCode: function () {
     if (busy || !pendingLogin) return;
@@ -2524,8 +2568,13 @@ document.addEventListener('input', function (e) {
   }
 });
 
-window.addEventListener('online', function () { netDown = false; renderQbar(); syncQueue(); });
-window.addEventListener('offline', function () { renderQbar(); });
+function refreshConnectionLabel() {
+  var button = $('#view button[data-act="login"]');
+  if (button) button.textContent = navigator.onLine===false ? 'Log in offline' : 'Send email code';
+  renderQbar();
+}
+window.addEventListener('online', function () { netDown = false; refreshConnectionLabel(); syncQueue(); });
+window.addEventListener('offline', refreshConnectionLabel);
 window.addEventListener('beforeunload', function (e) { if (Q.length) { e.preventDefault(); e.returnValue = ''; } });
 setInterval(function () { if (Q.length && navigator.onLine !== false) syncQueue(); }, 15000);
 document.addEventListener('change', function (e) {
