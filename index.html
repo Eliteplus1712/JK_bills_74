@@ -13,6 +13,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 
 <meta charset="utf-8">
+<style id="jkSplashCss">#jkSplash{position:fixed;inset:0;z-index:99999;background:#f4f6f5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;opacity:1;transition:opacity .45s ease}#jkSplash.out{opacity:0;pointer-events:none}#jkSplash img{width:132px;height:132px;border-radius:30px;box-shadow:0 10px 30px rgba(11,93,79,.25);animation:jkPop .7s ease-out both}#jkSplash b{font:600 20px system-ui,sans-serif;color:#0b5d4f;letter-spacing:.3px;animation:jkPop .7s .15s ease-out both}@keyframes jkPop{from{opacity:0;transform:scale(.88)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){#jkSplash img,#jkSplash b{animation:none}}</style>
 <style>
 .wallet{padding:18px;border-color:#c0d9d3;background:#fff}
 .wallet-head{display:flex;gap:12px;flex-wrap:wrap;align-items:baseline;justify-content:space-between;margin:0 0 12px}
@@ -183,6 +184,9 @@
 </style>
 </head>
 <body>
+<div id="jkSplash"><img src="jk-billing-512.png" alt=""><b>J.K Billing</b></div>
+<script>(function(){var s=document.getElementById("jkSplash");setTimeout(function(){s.classList.add("out");setTimeout(function(){s.remove()},500)},1600)})();</script>
+
 <nav id="nav"></nav>
 <div id="qbar" role="status"></div>
 <main id="view">Loading your data...</main>
