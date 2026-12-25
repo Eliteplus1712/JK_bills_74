@@ -3,17 +3,16 @@
 <head>
 <title>J.K Billing</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="jk-billing-192.png">
-<link rel="apple-touch-icon" href="jk-billing-180.png">
-<script>window.API_URL = 'https://script.google.com/macros/s/AKfycbzhUDaA5JhHHKINBKBZA8W14JELTYDLKC69j2sCDOyVJpd9VQTIaHmGMzCRikW_XFBQ/exec';</script>
 <meta name="theme-color" content="#0b5d4f">
 <meta name="apple-mobile-web-app-title" content="J.K Billing">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="jk-billing-192.png">
+<link rel="apple-touch-icon" href="jk-billing-180.png">
+<script>window.API_URL = 'https://script.google.com/macros/s/AKfycbzhUDaA5JhHHKINBKBZA8W14JELTYDLKC69j2sCDOyVJpd9VQTIaHmGMzCRikW_XFBQ/exec';</script>
 
 <meta charset="utf-8">
-<style id="jkSplashCss">#jkSplash{position:fixed;inset:0;z-index:99999;background:#f4f6f5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;opacity:1;transition:opacity .45s ease}#jkSplash.out{opacity:0;pointer-events:none}#jkSplash img{width:132px;height:132px;border-radius:30px;box-shadow:0 10px 30px rgba(11,93,79,.25);animation:jkPop .7s ease-out both}#jkSplash b{font:600 20px system-ui,sans-serif;color:#0b5d4f;letter-spacing:.3px;animation:jkPop .7s .15s ease-out both}@keyframes jkPop{from{opacity:0;transform:scale(.88)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){#jkSplash img,#jkSplash b{animation:none}}</style>
 <style>
 .wallet{padding:18px;border-color:#c0d9d3;background:#fff}
 .wallet-head{display:flex;gap:12px;flex-wrap:wrap;align-items:baseline;justify-content:space-between;margin:0 0 12px}
@@ -184,9 +183,6 @@
 </style>
 </head>
 <body>
-<div id="jkSplash"><img src="jk-billing-512.png" alt=""><b>J.K Billing</b></div>
-<script>(function(){var s=document.getElementById("jkSplash");setTimeout(function(){s.classList.add("out");setTimeout(function(){s.remove()},500)},1600)})();</script>
-
 <nav id="nav"></nav>
 <div id="qbar" role="status"></div>
 <main id="view">Loading your data...</main>
@@ -2410,7 +2406,7 @@ var ACTIONS = {
     busy = true; say('Sending email code...');
     rpc('beginEmailLogin', [name, pin], function (r) {
       busy = false; pendingLogin = {name:name, pin:pin, challenge:r.challenge}; showCode(r);
-    }, function (e) { busy = false; if (isNetErr(e)) { netDown = true; return offlineLogin(name, pin); } showLogin(e.message || 'Could not send code'); });
+    }, function (e) { busy = false; showLogin(e.message || 'Could not send code'); });
   },
   verifyCode: function () {
     if (busy || !pendingLogin) return;
